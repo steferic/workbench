@@ -1,0 +1,276 @@
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::{Emitter, Manager};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DaemonConnectionInfo {
+    pub pid: u32,
+    pub port: u16,
+    pub token: String,
+    pub version: String,
+}
+
+fn daemon_info_path() -> Result<PathBuf, String> {
+    let base = dirs::config_dir().ok_or_else(|| "no config directory".to_string())?;
+    Ok(base.join("workbench").join("runtime").join("daemon.json"))
+}
+
+fn read_running_daemon() -> Option<DaemonConnectionInfo> {
+    let path = daemon_info_path().ok()?;
+    let raw = std::fs::read(path).ok()?;
+    let info: DaemonConnectionInfo = serde_json::from_slice(&raw).ok()?;
+    let addr = SocketAddr::from(([127, 0, 0, 1], info.port));
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(350)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+    let req = format!(
+        "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        info.port
+    );
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).ok()?;
+    let (_, body) = resp.split_once("\r\n\r\n")?;
+    let val: serde_json::Value = serde_json::from_str(body).ok()?;
+    if val.get("ok").and_then(|v| v.as_bool()) == Some(true)
+        && val.get("pid").and_then(|v| v.as_u64()) == Some(info.pid as u64)
+    {
+        Some(info)
+    } else {
+        None
+    }
+}
+
+fn find_workbench_cli() -> PathBuf {
+    if let Ok(explicit) = std::env::var("WORKBENCH_BIN") {
+        let p = PathBuf::from(explicit);
+        if p.is_file() {
+            return p;
+        }
+    }
+
+    let bin_name = if cfg!(windows) {
+        "workbench.exe"
+    } else {
+        "workbench"
+    };
+
+    if let Ok(exe) = std::env::current_exe() {
+        // 1. Sibling next to workbench-desktop executable (bundled / installed).
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join(bin_name);
+            if sibling.is_file() {
+                return sibling;
+            }
+            // 2. Development repo layout: workbench-desktop/src-tauri/target/{debug,release}
+            // Prefer matching profile (debug during `tauri dev`) so a stale release binary
+            // from an earlier build doesn't shadow freshly compiled dev changes.
+            let profiles: [&str; 2] = if cfg!(debug_assertions) {
+                ["debug", "release"]
+            } else {
+                ["release", "debug"]
+            };
+            for ancestor in exe.ancestors().skip(1).take(6) {
+                for profile in profiles {
+                    let candidate = ancestor.join("target").join(profile).join(bin_name);
+                    if candidate.is_file() {
+                        return candidate;
+                    }
+                }
+            }
+        }
+    }
+
+    PathBuf::from(bin_name)
+}
+
+fn daemon_stderr_log_path() -> Option<PathBuf> {
+    let dir = dirs::config_dir()?.join("workbench").join("runtime");
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir.join("daemon-startup.log"))
+}
+
+fn spawn_daemon(
+    initial_workspace: Option<&str>,
+) -> Result<(PathBuf, std::process::Child, Option<PathBuf>), String> {
+    let cli = find_workbench_cli();
+    let log_path = daemon_stderr_log_path();
+    let stderr_io = log_path
+        .as_ref()
+        .and_then(|p| std::fs::File::create(p).ok())
+        .map(Stdio::from)
+        .unwrap_or_else(Stdio::null);
+
+    let mut cmd = Command::new(&cli);
+    cmd.arg("daemon").arg("run");
+    if let Some(ws) = initial_workspace {
+        cmd.arg("--workspace").arg(ws);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stderr_io);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to start workbench daemon ({}): {e}", cli.display()))?;
+    Ok((cli, child, log_path))
+}
+
+fn parse_workspace_arg(args: &[String]) -> Option<String> {
+    let mut iter = args.iter().skip(1);
+    while let Some(arg) = iter.next() {
+        if arg == "--workspace" || arg == "-w" {
+            return iter.next().cloned();
+        }
+        if let Some(val) = arg.strip_prefix("--workspace=") {
+            return Some(val.to_string());
+        }
+        if !arg.starts_with('-') {
+            return Some(arg.clone());
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn ensure_daemon() -> Result<DaemonConnectionInfo, String> {
+    if let Some(info) = read_running_daemon() {
+        return Ok(info);
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let initial_ws = parse_workspace_arg(&args);
+    let (cli, mut child, log_path) = spawn_daemon(initial_ws.as_deref())?;
+
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < deadline {
+        if let Some(info) = read_running_daemon() {
+            return Ok(info);
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            let stderr = log_path
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_default();
+            let detail = stderr.trim();
+            if detail.is_empty() {
+                return Err(format!(
+                    "workbench daemon ({}) exited immediately with status {status}",
+                    cli.display()
+                ));
+            }
+            return Err(format!(
+                "workbench daemon ({}) exited: {detail}",
+                cli.display()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(75));
+    }
+    Err(format!(
+        "Timed out waiting for workbench daemon ({}) to start",
+        cli.display()
+    ))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            if let Some(ws) = parse_workspace_arg(&args) {
+                let _ = app.emit(
+                    "workbench:menu",
+                    json!({ "action": "open_workspace", "workspace": ws }),
+                );
+            }
+        }))
+        .setup(|app| {
+            let palette = MenuItemBuilder::with_id("palette", "Command Palette")
+                .accelerator("CmdOrCtrl+P")
+                .build(app)?;
+            let desk = MenuItemBuilder::with_id("desk", "Toggle Desk").build(app)?;
+            let jobs = MenuItemBuilder::with_id("jobs", "Project Jobs").build(app)?;
+            let sidebar = MenuItemBuilder::with_id("toggle_sidebar", "Toggle Sidebar")
+                .accelerator("CmdOrCtrl+B")
+                .build(app)?;
+            let split = MenuItemBuilder::with_id("toggle_split", "Toggle Split Terminals")
+                .accelerator("CmdOrCtrl+\\")
+                .build(app)?;
+            let inspector =
+                MenuItemBuilder::with_id("toggle_inspector", "Toggle TODO / Notepad").build(app)?;
+            let settings = MenuItemBuilder::with_id("settings", "Settings & Themes...")
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?;
+
+            let edit_menu = SubmenuBuilder::new(app, "Edit")
+                .item(&PredefinedMenuItem::undo(app, None)?)
+                .item(&PredefinedMenuItem::redo(app, None)?)
+                .separator()
+                .item(&PredefinedMenuItem::cut(app, None)?)
+                .item(&PredefinedMenuItem::copy(app, None)?)
+                .item(&PredefinedMenuItem::paste(app, None)?)
+                .item(&PredefinedMenuItem::select_all(app, None)?)
+                .build()?;
+
+            let view_menu = SubmenuBuilder::new(app, "View")
+                .item(&palette)
+                .separator()
+                .item(&desk)
+                .item(&jobs)
+                .separator()
+                .item(&sidebar)
+                .item(&split)
+                .item(&inspector)
+                .separator()
+                .item(&settings)
+                .build()?;
+
+            let mut builder = MenuBuilder::new(app);
+            #[cfg(target_os = "macos")]
+            {
+                let app_menu = SubmenuBuilder::new(app, "Workbench")
+                    .item(&PredefinedMenuItem::about(app, None, None)?)
+                    .separator()
+                    .item(&settings)
+                    .separator()
+                    .item(&PredefinedMenuItem::hide(app, None)?)
+                    .item(&PredefinedMenuItem::hide_others(app, None)?)
+                    .item(&PredefinedMenuItem::quit(app, None)?)
+                    .build()?;
+                builder = builder.item(&app_menu);
+            }
+            let menu = builder.item(&edit_menu).item(&view_menu).build()?;
+            app.set_menu(menu)?;
+
+            app.on_menu_event(|app, event| {
+                let id = event.id().as_ref();
+                let _ = app.emit("workbench:menu", json!({ "action": id }));
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![ensure_daemon])
+        .run(tauri::generate_context!())
+        .expect("error while running Workbench desktop application");
+}

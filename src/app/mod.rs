@@ -31,7 +31,7 @@ pub mod tasks_view;
 pub mod todo_dispatch;
 mod utilities;
 pub mod verify;
-mod workspace_nav;
+pub(crate) mod workspace_nav;
 
 pub use action::{
     Action, ParallelMergePlan, ParallelWorktreeSpec, UtilityContentPayload, WorktreeMergeOutcome,
@@ -45,5 +45,7 @@ pub use state::{
     TranscriptBuffer, TranscriptLine, TranscriptSpan, UtilityItem, UtilitySection, WorkspaceAction,
 };
 
-#[cfg(test)]
 pub(crate) use handler::process_action;
+pub(crate) use session_start::{
+    process_startup_queue, queue_selected_workspace_sessions, start_workspace_sessions,
+};

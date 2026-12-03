@@ -21,3 +21,9 @@ erl_crash.dump
 
 # Local mobile design captures
 .taste-skill/
+
+# Desktop app build artifacts
+workbench-desktop/node_modules/
+workbench-desktop/dist/
+workbench-desktop/src-tauri/target/
+workbench-desktop/src-tauri/gen/

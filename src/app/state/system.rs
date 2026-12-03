@@ -1077,6 +1077,9 @@ pub struct SystemState {
     /// megabytes; re-parsing one every tick to find nothing new is the kind of
     /// waste that shows up as a warm laptop.
     pub remote_threads: HashMap<Uuid, ThreadCache>,
+    /// Optional raw PTY byte ring buffer & broadcast fan-out (enabled in daemon
+    /// mode for streaming straight to `xterm.js` desktop clients).
+    pub pty_stream_hub: Option<crate::daemon::pty_stream::PtyStreamHub>,
 }
 
 /// One session's conversation, and how far into its journal we have read.
@@ -1171,6 +1174,7 @@ impl SystemState {
             remote_seen: Default::default(),
             remote_working_since: Default::default(),
             remote_finished: Default::default(),
+            pty_stream_hub: None,
         }
     }
 
@@ -1207,6 +1211,9 @@ impl SystemState {
         self.scrollback_state.remove(&session_id);
         self.transcript_buffers.remove(&session_id);
         self.sync_output_buffers.remove(&session_id);
+        if let Some(hub) = &self.pty_stream_hub {
+            hub.clear(session_id);
+        }
     }
 
     /// Remove terminal state and stored history for a session
@@ -1222,6 +1229,9 @@ impl SystemState {
         self.output_buffers.remove(session_id);
         self.transcript_buffers.remove(session_id);
         self.sync_output_buffers.remove(session_id);
+        if let Some(hub) = &self.pty_stream_hub {
+            hub.remove(*session_id);
+        }
     }
 
     pub fn synchronized_output_chunks(&mut self, session_id: Uuid, data: &[u8]) -> Vec<Vec<u8>> {

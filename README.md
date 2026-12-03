@@ -2,10 +2,12 @@
 
 [![Check](https://github.com/steferic/workbench/actions/workflows/check.yml/badge.svg)](https://github.com/steferic/workbench/actions/workflows/check.yml)
 
-A TUI for managing AI agent workspaces and sessions. Run Claude, Codex, Gemini, and other coding agents side by side across multiple projects, with per-workspace sessions, pinned terminals, a live view of the selected agent's task list, and git worktree isolation.
+A cross-platform desktop app (Tauri v2 + WebGL terminal) and TUI for managing AI agent workspaces and sessions. Run Claude, Codex, Gemini, and other coding agents side by side across multiple projects, backed by a persistent headless Rust daemon (`workbench daemon`), with pinned split terminals, live task/TODO queues, git worktree isolation, and a Tailscale phone view.
 
 ## Features
 
+- **Cross-platform desktop app (`workbench-desktop`, Tauri v2) + Ratatui TUI (`--tui` / SSH):** Native macOS/Linux/Windows shortcuts (`Cmd+C`/`Cmd+V`/`Cmd+F`/`Shift+Enter`, drag-and-drop), GPU-accelerated `xterm.js` WebGL terminals streaming raw PTY bytes from `workbench daemon`, native OS notifications when an agent blocks, and instant CLI launching (`workbench .`)
+- **Headless persistent daemon (`workbench daemon`):** Closing the desktop window never kills running agents; reconnecting immediately rehydrates terminal buffers
 - Multiple workspaces, each with its own agents and terminals
 - TODO pane: queue up work for an agent and it gets through the list one item at a time, sending the next when a turn ends — unless the agent is blocked on you or you are mid-conversation with it. The agent's own steps show under whatever is running (Claude, Codex, opencode, hermes)
 - Phone view over Tailscale: every agent's status across projects, queue work, and approve or deny a blocked agent from your phone — served on the tailnet address only, never a public port, with a scannable QR in Utilities
@@ -61,7 +63,7 @@ cd workbench
 cargo build --release   # binary at target/release/workbench
 ```
 
-The phone frontend is embedded in the binary. Frontend development and rebuild instructions are in [workbench-mobile/README.md](workbench-mobile/README.md).
+The phone frontend is embedded in the binary. Frontend development and rebuild instructions are in [workbench-mobile/README.md](workbench-mobile/README.md). Desktop app (Tauri v2) build and development instructions are in [workbench-desktop/README.md](workbench-desktop/README.md).
 
 ## Managing local servers
 
@@ -154,13 +156,24 @@ Claude Code asks once, the first time it sees a new key, whether to use it. Answ
 ## Usage
 
 ```bash
-workbench                                  # run the TUI
+workbench                                  # open desktop app if built/installed, otherwise TUI
+workbench .                                # register current directory and focus desktop app (or TUI)
+workbench --tui                            # force the Ratatui terminal UI
+workbench daemon start|status|stop         # manage the headless background daemon directly
 workbench --workspace /path/to/project    # open a specific workspace
 workbench add /path/to/project            # register a workspace
 workbench list                            # list workspaces
 workbench prompts                         # analyze submitted prompts
 workbench prompts --json                  # export recent prompts with metadata
 ```
+
+## Desktop app (Tauri v2)
+
+A cross-platform native desktop client lives in [workbench-desktop/](workbench-desktop/README.md) (design notes in [docs/plans/2026-12-03-tauri-desktop-migration.md](docs/plans/2026-12-03-tauri-desktop-migration.md)). It connects to the headless `workbench daemon` over an authenticated loopback WebSocket (`<config_dir>/workbench/runtime/daemon.json`, mode `0600`) and streams raw PTY bytes directly into `xterm.js` (WebGL):
+
+- **Native OS terminal ergonomics:** `Cmd+C` / `Cmd+V` / `Cmd+A` / `Cmd+F` / `Cmd+K` and `Ctrl+C` (`SIGINT`) on macOS; standard `Ctrl+Shift+C`/`V` (and `Ctrl+V` on Windows) on Linux/Windows; `Shift+Enter` for multi-line prompts; file drag-and-drop into agent composers; clickable URLs; and a toggleable structured conversation history view for Claude/Codex.
+- **Unified desktop views:** Resizable sidebar (Workspaces, Agents, Terminals, Servers), split pinned terminals, TODO/Steps/Notepad inspector drawer, Desk decisions view, Jobs modal, Parallel agent races, worktree switch & merge confirmation modals, in-app image/HTML5 video previews, embedded Repository Map canvas, and Settings (all 14 Workbench themes synced live with `xterm.js`, in-app Agents config editor, ambient sounds, Phone QR, and interactive Cross-Mac Machines console).
+- **Terminal-first launch & TUI fallback:** Running `workbench .` from any shell ensures `workbench daemon` is running, registers `cwd`, and opens/focuses the desktop window. Closing the window keeps all agents running in the daemon. Running with `workbench --tui` or over SSH automatically uses the Ratatui TUI. *(Note: the daemon and standalone TUI share `state.lock`, so close an active standalone TUI before starting the daemon.)*
 
 ## Detach and reattach
 

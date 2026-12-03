@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+:root {
+  --wb-bg: #14171c;
+  --wb-surface: #1a1e25;
+  --wb-surface-2: #222730;
+  --wb-fg: #e6ebf2;
+  --wb-fg-dim: #9aa5b4;
+  --wb-fg-faint: #677282;
+  --wb-inactive: #4b5563;
+  --wb-border: #2a313c;
+  --wb-border-focused: #5ea1ff;
+  --wb-accent: #5ea1ff;
+  --wb-active: #7dd3fc;
+  --wb-success: #4ade80;
+  --wb-warning: #fbbf24;
+  --wb-error: #f87171;
+  --wb-info: #38bdf8;
+  --wb-special: #c084fc;
+  --wb-command: #fb923c;
+  --wb-danger: #ef4444;
+  --wb-on-accent: #0f1419;
+  --wb-selection: #28364a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--wb-bg);
+  color: var(--wb-fg);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Allow text selection inside terminal, inputs, and readable views */
+.selectable,
+input,
+textarea,
+.xterm {
+  user-select: text;
+}
+
+.xterm {
+  height: 100%;
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.xterm-viewport {
+  overflow-y: auto !important;
+}
+
+/* Subtle cross-platform scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--wb-fg-faint) 35%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--wb-fg-dim) 55%, transparent);
+}

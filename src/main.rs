@@ -9,6 +9,7 @@ mod cli;
 mod comms;
 mod config;
 mod control;
+mod daemon;
 mod git;
 mod helpers;
 mod jobs;
@@ -49,6 +50,14 @@ struct Cli {
     #[arg(short, long)]
     workspace: Option<PathBuf>,
 
+    /// Optional positional workspace path (e.g. `workbench .`)
+    #[arg(value_name = "PATH")]
+    path: Option<PathBuf>,
+
+    /// Force the terminal UI instead of launching the desktop app
+    #[arg(long)]
+    tui: bool,
+
     /// Disable alternate screen mode (overrides config setting)
     #[arg(long)]
     no_alt_screen: bool,
@@ -70,6 +79,12 @@ enum Commands {
         rows: u16,
         #[arg(long)]
         workspace: Option<PathBuf>,
+    },
+
+    /// Manage the headless Workbench background daemon (used by the desktop app)
+    Daemon {
+        #[command(subcommand)]
+        command: Option<DaemonCmd>,
     },
 
     /// Start, wait for, and report on a helper agent
@@ -328,6 +343,24 @@ enum JobsCmd {
     },
 }
 
+#[derive(Subcommand)]
+enum DaemonCmd {
+    /// Run the headless daemon in the foreground
+    Run {
+        #[arg(short, long)]
+        workspace: Option<PathBuf>,
+    },
+    /// Start the daemon in the background if not already running
+    Start {
+        #[arg(short, long)]
+        workspace: Option<PathBuf>,
+    },
+    /// Print whether the daemon is running
+    Status,
+    /// Stop the running daemon cleanly
+    Stop,
+}
+
 /// Deliberately not `#[tokio::main]`.
 ///
 /// Only the TUI is async. Every other subcommand is a short file read or
@@ -349,6 +382,41 @@ fn main() -> Result<()> {
         }) => {
             background::serve(cols, rows, workspace.as_deref())?;
         }
+
+        Some(Commands::Daemon { command }) => match command.unwrap_or(DaemonCmd::Status) {
+            DaemonCmd::Run { workspace } => {
+                #[cfg(unix)]
+                let _state_lock = background::lock_state()?;
+                resource_limits::prepare();
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(daemon::run_daemon(workspace))?;
+            }
+            DaemonCmd::Start { workspace } => {
+                let info = daemon::ensure_running(workspace.as_deref())?;
+                println!(
+                    "workbench daemon running (pid {}, port {})",
+                    info.pid, info.port
+                );
+            }
+            DaemonCmd::Status => match daemon::running_info() {
+                Some(info) => {
+                    println!(
+                        "running (pid {}, port {}, version {})",
+                        info.pid, info.port, info.version
+                    );
+                }
+                None => println!("not running"),
+            },
+            DaemonCmd::Stop => {
+                if daemon::stop_daemon()? {
+                    println!("workbench daemon stopped");
+                } else {
+                    println!("workbench daemon is not running");
+                }
+            }
+        },
 
         Some(Commands::Helper { command }) => helpers::cli(command)?,
         Some(Commands::Explain { agent }) => {
@@ -483,14 +551,20 @@ fn main() -> Result<()> {
         }
         None if cli.persistent => {
             #[cfg(unix)]
-            background::attach(cli.workspace)?;
+            background::attach(cli.workspace.or(cli.path))?;
             #[cfg(not(unix))]
             anyhow::bail!("detachable Workbench currently requires Unix");
         }
         None => {
+            let initial_workspace = cli.workspace.or(cli.path);
+            if !cli.tui && !cli.foreground && !cli.no_alt_screen {
+                if daemon::launch_desktop(initial_workspace.as_deref())? {
+                    return Ok(());
+                }
+            }
             #[cfg(unix)]
-            if !cli.foreground && !cli.no_alt_screen && background::running() {
-                return background::attach(cli.workspace);
+            if !cli.foreground && !cli.no_alt_screen && !cli.tui && background::running() {
+                return background::attach(initial_workspace);
             }
             #[cfg(unix)]
             let _state_lock = background::lock_state()?;
@@ -509,7 +583,7 @@ fn main() -> Result<()> {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?
-                .block_on(run_tui(cli.workspace, use_alt_screen))?;
+                .block_on(run_tui(initial_workspace, use_alt_screen))?;
         }
     }
 

@@ -254,6 +254,13 @@ pub fn handle_session_action(
             save_state(state, "failed to save exited session");
         }
         Action::PtyOutput(session_id, data) => {
+            // Fan out raw PTY bytes to any connected desktop (`xterm.js`) clients
+            // before synchronized-output chunking or vt100 parsing so xterm gets
+            // the unmodified terminal stream natively.
+            if let Some(hub) = &state.system.pty_stream_hub {
+                hub.push(session_id, &data);
+            }
+
             // Redraw-style agents (Claude, Codex) repaint a viewport rather than
             // emitting append-only output, so their scrollback is reconstructed
             // from screen snapshots via frame alignment. (Claude 2.1.185+ renders
