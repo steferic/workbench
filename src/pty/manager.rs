@@ -74,6 +74,13 @@ impl PtyHandle {
             .reported_status()
     }
 
+    pub fn reported_resume(&self) -> Option<crate::resume::ResumeHint> {
+        self.output
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .reported_resume()
+    }
+
     pub fn send_input(&mut self, data: &[u8]) -> Result<()> {
         self.writer.write_all(data)?;
         self.writer.flush()?;
@@ -614,6 +621,14 @@ impl PtyManager {
         } else {
             cmd.env("TERM", "xterm-256color");
         }
+        // Do not leak the host terminal's identity/shell-integration vars (e.g.
+        // Ghostty's TERM_PROGRAM/TERMINFO/GHOSTTY_*) into Workbench's own PTYs.
+        cmd.env("TERM_PROGRAM", "workbench");
+        cmd.env_remove("TERM_PROGRAM_VERSION");
+        cmd.env_remove("TERMINFO");
+        cmd.env_remove("GHOSTTY_RESOURCES_DIR");
+        cmd.env_remove("GHOSTTY_BIN_DIR");
+        cmd.env_remove("GHOSTTY_SHELL_FEATURES");
 
         // Self-identity for agent-to-agent comms: the `workbench` CLI reads
         // these to know which session is calling and which workspace's

@@ -1,0 +1,11 @@
+{
+  "schema": "dsm-project-v2",
+  "adapter": "web",
+  "components": "dsm/components",
+  "kits": "dsm/kits",
+  "hosts": { "max": "dsm/hosts/max", "web": "dsm/hosts/web" },
+  "generators": "dsm/devgen",
+  "decl": "dsm/devgen/decl",
+  "tests": "dsm/tests",
+  "systems": "design-systems"
+}

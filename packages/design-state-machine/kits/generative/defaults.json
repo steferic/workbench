@@ -1,0 +1,485 @@
+{
+  "abs": {
+    "value": 0
+  },
+  "add": {
+    "values": 0,
+    "amount": 0
+  },
+  "add2": {
+    "a": 0,
+    "b": 0
+  },
+  "arc": {
+    "radius": 50,
+    "angle": 90,
+    "rotation": 0,
+    "innerRadius": 0,
+    "stableCenter": false,
+    "renderMode": 0,
+    "strokeWidth": 2
+  },
+  "array-reduce": {
+    "values": 0,
+    "mode": 0
+  },
+  "drawing": {
+    "svg": "",
+    "width": 500,
+    "height": 500,
+    "strokeColor": "#cccccc",
+    "fillColor": "#cccccc",
+    "backgroundColor": "transparent",
+    "occlusionColor": "#1a1a1a"
+  },
+  "circle": {
+    "radius": 25,
+    "renderMode": 0,
+    "strokeWidth": 2
+  },
+  "circle-points": {
+    "count": 12,
+    "radius": 100,
+    "startAngle": 0,
+    "spread": 360
+  },
+  "circular": {
+    "count": 6,
+    "radius": 100,
+    "startAngle": 0,
+    "rotateItems": true
+  },
+  "clamp": {
+    "values": 0,
+    "min": 0,
+    "max": 1
+  },
+  "collect": {
+    "mode": 0,
+    "seed": 12345
+  },
+  "color": {
+    "value": "#cccccc"
+  },
+  "compose": {},
+  "cos": {
+    "angle": 0
+  },
+  "crop": {
+    "svg": "",
+    "padding": 0
+  },
+  "cumsum": {
+    "values": 0
+  },
+  "custom-shape": {
+    "code": "",
+    "scale": 1,
+    "offsetX": 0,
+    "offsetY": 0,
+    "renderMode": 0,
+    "strokeWidth": 2
+  },
+  "debug": {
+    "value": 0
+  },
+  "distance": {
+    "x": 0,
+    "y": 0
+  },
+  "divide": {
+    "a": 0,
+    "b": 1
+  },
+  "ease": {
+    "value": 0.5,
+    "mode": 0,
+    "exponent": 2
+  },
+  "exp": {
+    "value": 0
+  },
+  "filter": {
+    "mode": 2,
+    "n": 2
+  },
+  "floor": {
+    "value": 0
+  },
+  "flow-lines": {
+    "fieldX": "cos(cos(y) - x * y)",
+    "fieldY": "x",
+    "poleCore": 0.25,
+    "density": "1",
+    "densityGain": 1,
+    "a": 1,
+    "b": 0,
+    "width": 400,
+    "height": 400,
+    "domain": 5,
+    "separation": 0.186,
+    "stopDistance": 0.036,
+    "timeStep": 0.04,
+    "simplify": 0.2,
+    "dotSpacing": 0.12,
+    "minLength": 0.3,
+    "seed": 5105,
+    "maxLines": 300
+  },
+  "grid": {
+    "cols": 3,
+    "spacingX": 60,
+    "spacingY": 60
+  },
+  "grid-points": {
+    "cols": 5,
+    "rows": 5,
+    "spacingX": 20,
+    "spacingY": 20
+  },
+  "grid-positions": {
+    "count": 9,
+    "cols": 3,
+    "spacingX": 60,
+    "spacingY": 60,
+    "offset": 0
+  },
+  "isometric-cube": {
+    "width": 40,
+    "depth": 40,
+    "height": 40,
+    "angle": 30,
+    "topFace": 1,
+    "bottomFace": 1,
+    "frontFace": 2,
+    "backFace": 2,
+    "leftFace": 2,
+    "rightFace": 2,
+    "strokeWidth": 1.5,
+    "topColor": "",
+    "bottomColor": "",
+    "frontColor": "",
+    "backColor": "",
+    "leftColor": "",
+    "rightColor": ""
+  },
+  "isometric-grid-points": {
+    "cols": 10,
+    "rows": 10,
+    "spacing": 20
+  },
+  "isometric-positions": {
+    "count": 9,
+    "cols": 3,
+    "spacing": 60
+  },
+  "jitter-points": {
+    "amount": 10,
+    "scale": 0.1,
+    "seed": 42,
+    "mode": 0
+  },
+  "lerp": {
+    "a": 0,
+    "b": 1,
+    "t": 0.5
+  },
+  "lerp-points": {
+    "t": 0.5
+  },
+  "letter": {
+    "char": "A",
+    "fontSize": 72,
+    "renderMode": 0,
+    "strokeWidth": 2
+  },
+  "line": {
+    "start": [
+      -50,
+      0
+    ],
+    "end": [
+      50,
+      0
+    ],
+    "x1": -50,
+    "y1": 0,
+    "x2": 50,
+    "y2": 0,
+    "strokeWidth": 2
+  },
+  "linspace": {
+    "start": 0,
+    "end": 100,
+    "count": 10
+  },
+  "make-point": {
+    "x": 0,
+    "y": 0
+  },
+  "map-iso-translate": {
+    "angle": 30
+  },
+  "map-mask": {
+    "width": 50,
+    "height": 50,
+    "offsetX": 0,
+    "offsetY": 0
+  },
+  "map-rotate": {},
+  "map-scale": {},
+  "map-translate": {},
+  "mesh-lines": {
+    "cols": 5,
+    "rows": 5,
+    "mode": 0,
+    "closedRows": false
+  },
+  "min": {
+    "a": 0,
+    "b": 0
+  },
+  "mirror": {
+    "svg": "",
+    "axis": 0,
+    "keepOriginal": 1
+  },
+  "mod": {
+    "values": 0,
+    "divisor": 1
+  },
+  "multiply": {
+    "values": 0,
+    "factor": 1
+  },
+  "multiply2": {
+    "a": 0,
+    "b": 0
+  },
+  "negate": {
+    "value": 0
+  },
+  "noise": {
+    "x": 0,
+    "y": 0,
+    "time": 0,
+    "amplitude": 1,
+    "scale": 1,
+    "speed": 1
+  },
+  "noise-circle": {
+    "radius": 50,
+    "amplitude": 20,
+    "noiseRadius": 2,
+    "scaleR": 0.1,
+    "envelope": [],
+    "segments": 64,
+    "strokeWidth": 2,
+    "speed": 0
+  },
+  "noise-wave": {
+    "width": 200,
+    "amplitude": 50,
+    "scaleX": 1,
+    "scaleY": 1,
+    "y": 0,
+    "envelope": [],
+    "segments": 64,
+    "strokeWidth": 2,
+    "speed": 0,
+    "unipolar": false
+  },
+  "notes": {
+    "text": ""
+  },
+  "number": {
+    "value": 100
+  },
+  "oscillator": {
+    "x": 0,
+    "time": 0,
+    "amplitude": 1,
+    "frequency": 1,
+    "phase": 0,
+    "waveType": 0
+  },
+  "pack-points": {},
+  "packed-grid": {
+    "cols": 8,
+    "rows": 6,
+    "spacingX": 50,
+    "spacingY": 50,
+    "maxWidth": 3,
+    "maxHeight": 3,
+    "seed": 42
+  },
+  "polar-to-xy": {
+    "angle": 0,
+    "radius": 1
+  },
+  "polyline": {
+    "points": [],
+    "x": [],
+    "y": [],
+    "smooth": false,
+    "tension": 0.5,
+    "closed": false,
+    "strokeWidth": 2
+  },
+  "power": {
+    "values": 0,
+    "exponent": 2,
+    "mode": 0
+  },
+  "quad": {
+    "p1": [
+      -25,
+      -20
+    ],
+    "p2": [
+      25,
+      -20
+    ],
+    "p3": [
+      25,
+      20
+    ],
+    "p4": [
+      -25,
+      20
+    ],
+    "p1x": -25,
+    "p1y": -20,
+    "p2x": 25,
+    "p2y": -20,
+    "p3x": 25,
+    "p3y": 20,
+    "p4x": -25,
+    "p4y": 20,
+    "renderMode": 0,
+    "strokeWidth": 2,
+    "scale": 1
+  },
+  "quad-grid-points": {
+    "p1": [
+      -50,
+      -50
+    ],
+    "p2": [
+      50,
+      -50
+    ],
+    "p3": [
+      50,
+      50
+    ],
+    "p4": [
+      -50,
+      50
+    ],
+    "cols": 5,
+    "rows": 5
+  },
+  "radial-falloff": {
+    "centerX": 0,
+    "centerY": 0,
+    "strength": 1,
+    "falloff": 100
+  },
+  "random": {
+    "input": null,
+    "seed": 42,
+    "min": 0,
+    "max": 1,
+    "mode": 0,
+    "perlinScale": 0.1
+  },
+  "rect": {
+    "width": 50,
+    "height": 50,
+    "cornerRadius": 0,
+    "renderMode": 0,
+    "strokeWidth": 2
+  },
+  "remap": {
+    "value": 0,
+    "inMin": 0,
+    "inMax": 1,
+    "outMin": 0,
+    "outMax": 100
+  },
+  "repeat": {
+    "count": 5
+  },
+  "repeat-each": {
+    "count": 2
+  },
+  "rotate": {
+    "svg": "",
+    "angle": 0
+  },
+  "round": {
+    "value": 0
+  },
+  "scale": {
+    "svg": "",
+    "scaleX": 1,
+    "scaleY": 1
+  },
+  "select": {
+    "condition": 0,
+    "a": 1,
+    "b": 0,
+    "threshold": 0.5
+  },
+  "sequence": {
+    "start": 0,
+    "end": 10,
+    "step": 1
+  },
+  "shuffle": {
+    "seed": 42
+  },
+  "sin": {
+    "angle": 0
+  },
+  "sine": {
+    "width": 200,
+    "amplitude": 50,
+    "frequency": 2,
+    "phase": 0,
+    "envelope": [],
+    "segments": 64,
+    "strokeWidth": 2
+  },
+  "sqrt": {
+    "value": 0
+  },
+  "stack": {},
+  "subtract2": {
+    "a": 0,
+    "b": 0
+  },
+  "tile": {
+    "count": 2
+  },
+  "transform-points": {
+    "translateX": 0,
+    "translateY": 0,
+    "scale": 1,
+    "rotation": 0
+  },
+  "translate": {
+    "svg": "",
+    "x": 0,
+    "y": 0
+  },
+  "unpack-points": {},
+  "word": {
+    "text": "Hello",
+    "fontSize": 72,
+    "letterSpacing": 0,
+    "renderMode": 0,
+    "strokeWidth": 2
+  }
+}

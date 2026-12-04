@@ -21,11 +21,11 @@ pub mod commands;
 pub(crate) mod http;
 mod page;
 pub mod peers;
-mod prompt;
+pub(crate) mod prompt;
 mod push;
 pub mod screen;
 mod server;
-mod thread;
+pub(crate) mod thread;
 pub mod transfer;
 
 pub use prompt::Prompt;

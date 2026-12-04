@@ -1,0 +1,133 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "microdrama-finishing",
+  "composition": {
+    "owner": "microdrama"
+  },
+  "size": {
+    "w": 1328,
+    "h": 296
+  },
+  "surround": "surface.device",
+  "machine": {
+    "id": "microdrama-finishing",
+    "initial": "ready",
+    "states": {
+      "ready": {}
+    }
+  },
+  "slots": {
+    "title": "8 / Finish the film — proposed external edit",
+    "paragraph-1": "For a 60s story, plan six approximately 10s scenes: arrival → discovery → suspicion → confrontation → reveal → aftermath. Generate scenes\nseparately, reuse the same character/location elements, then import accepted clips into a timeline editor.",
+    "paragraph-2": "Order and trim to 30–90s. Match screen direction and action across cuts. Build a continuous dialogue/ambience bed, balance music under\nspeech, add captions if needed, and export a single video at the chosen aspect ratio and frame rate.",
+    "evidence": "This is an editing recipe, not a captured Higgsfield feature or completed export. Clip download, generated continuity, audio quality and final render remain untested."
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        1328,
+        296
+      ],
+      "radius": "none",
+      "boundary": true
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        32,
+        32,
+        1264,
+        38
+      ],
+      "type": "heading",
+      "on": "body",
+      "font": "Arial Black, Arial, sans-serif"
+    },
+    "paragraph-1": {
+      "kind": "text",
+      "slot": "paragraph-1",
+      "rect": [
+        32,
+        88,
+        1264,
+        58
+      ],
+      "type": "body",
+      "on": "body"
+    },
+    "paragraph-2": {
+      "kind": "text",
+      "slot": "paragraph-2",
+      "rect": [
+        32,
+        164,
+        1264,
+        58
+      ],
+      "type": "body",
+      "on": "body"
+    },
+    "evidence": {
+      "kind": "text",
+      "slot": "evidence",
+      "rect": [
+        32,
+        240,
+        1264,
+        24
+      ],
+      "type": "note",
+      "on": "body"
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.section"
+      }
+    },
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "paragraph-1",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "paragraph-2",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "evidence",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    }
+  ],
+  "motion": [],
+  "stories": [
+    {
+      "name": "Default",
+      "state": [
+        "ready"
+      ],
+      "why": "The composition shows its content."
+    }
+  ],
+  "ignore": [],
+  "invariants": [],
+  "still": [],
+  "theme": "editorial"
+}

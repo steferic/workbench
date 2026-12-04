@@ -25,5 +25,16 @@ erl_crash.dump
 # Desktop app build artifacts
 workbench-desktop/node_modules/
 workbench-desktop/dist/
+workbench-desktop/bin/
+workbench-desktop/lib/
 workbench-desktop/src-tauri/target/
 workbench-desktop/src-tauri/gen/
+
+# design-state-machine runtime state & caches (keep .dsm/project.json, canvas.json & design/*.json in Git)
+.dsm/editor.lock
+.dsm/editor.port
+.dsm/*.tmp
+.dsm/chat.json
+.cache/
+packages/design-state-machine/node_modules/
+packages/design-state-machine/dist/

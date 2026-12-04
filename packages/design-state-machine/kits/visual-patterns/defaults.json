@@ -1,0 +1,72 @@
+{
+  "ribbon": {
+    "schema": "dsm-visual-pattern-v1",
+    "id": "ribbon",
+    "name": "Signal ribbon",
+    "description": "Layered waves with a smooth travelling phase.",
+    "renderer": "ribbon",
+    "role": "signal.primary",
+    "params": {
+      "speed": 0.35,
+      "amount": 0.55,
+      "spread": 0.65,
+      "detail": 8
+    }
+  },
+  "contours": {
+    "schema": "dsm-visual-pattern-v1",
+    "id": "contours",
+    "name": "Flow contours",
+    "description": "Parallel lines bend through a continuous flow field.",
+    "renderer": "contours",
+    "role": "signal.primary",
+    "params": {
+      "speed": 0.35,
+      "amount": 0.55,
+      "spread": 0.65,
+      "detail": 8
+    }
+  },
+  "particles": {
+    "schema": "dsm-visual-pattern-v1",
+    "id": "particles",
+    "name": "Particle cloud",
+    "description": "A stable cloud of points turns in depth without random jumps.",
+    "renderer": "particles",
+    "role": "signal.primary",
+    "params": {
+      "speed": 0.35,
+      "amount": 0.55,
+      "spread": 0.65,
+      "detail": 8
+    }
+  },
+  "orbit": {
+    "schema": "dsm-visual-pattern-v1",
+    "id": "orbit",
+    "name": "Orbital rings",
+    "description": "Tilted rings breathe and turn around a common center.",
+    "renderer": "orbit",
+    "role": "signal.primary",
+    "params": {
+      "speed": 0.35,
+      "amount": 0.55,
+      "spread": 0.65,
+      "detail": 8
+    }
+  },
+  "lattice": {
+    "schema": "dsm-visual-pattern-v1",
+    "id": "lattice",
+    "name": "Voxel lattice",
+    "description": "A fixed lattice of cubes breathes with smooth changes of scale.",
+    "renderer": "lattice",
+    "role": "signal.primary",
+    "params": {
+      "speed": 0.35,
+      "amount": 0.55,
+      "spread": 0.65,
+      "detail": 8
+    }
+  }
+}

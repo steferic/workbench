@@ -1,0 +1,41 @@
+{
+  "schema": "dsm-styles-v1",
+  "description": "Shared part styles. Look rules override these defaults. Colours remain role names.",
+  "patterns": {
+    "audio.body": {
+      "radius": "panel",
+      "fill": "surface.device",
+      "stroke": "line.surface"
+    },
+    "audio.section": {
+      "radius": "section",
+      "fill": "surface.section"
+    },
+    "audio.group": {
+      "radius": "group",
+      "fill": "surface.group"
+    },
+    "audio.display": {
+      "radius": "display",
+      "fill": "surface.display",
+      "stroke": "line.display"
+    },
+    "audio.divider": {
+      "radius": "none",
+      "fill": "line.surface"
+    },
+    "audio.display-divider": {
+      "radius": "none",
+      "fill": "line.display"
+    },
+    "tint.display": {
+      "radius": "display",
+      "fill": "tint.ground",
+      "stroke": null
+    },
+    "tint.section": {
+      "radius": "section",
+      "fill": "tint.ground"
+    }
+  }
+}

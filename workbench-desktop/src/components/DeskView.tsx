@@ -13,16 +13,15 @@ export function DeskView({ snapshot, onOpenBlockedSession, onClose }: DeskViewPr
 
   return (
     <div
-      className="flex flex-col h-full w-full rounded-lg border overflow-hidden"
+      className="flex flex-col h-full w-full overflow-hidden"
       style={{
         backgroundColor: "var(--wb-bg)",
-        borderColor: "var(--wb-border-focused)",
       }}
     >
       <div
-        className="flex items-center justify-between px-4 py-2.5 border-b"
+        className="flex items-center justify-between px-5 py-3 border-b"
         style={{
-          backgroundColor: "var(--wb-surface)",
+          backgroundColor: "color-mix(in srgb, var(--wb-surface) 45%, var(--wb-bg))",
           borderColor: "var(--wb-border)",
         }}
       >

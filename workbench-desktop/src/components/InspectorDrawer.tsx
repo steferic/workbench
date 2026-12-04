@@ -48,9 +48,9 @@ export function InspectorDrawer({ workspace, session }: InspectorDrawerProps) {
 
   return (
     <aside
-      className="w-[290px] shrink-0 h-full flex flex-col border-l overflow-hidden"
+      className="w-[288px] shrink-0 h-full flex flex-col border-l overflow-hidden"
       style={{
-        backgroundColor: "var(--wb-surface)",
+        backgroundColor: "var(--wb-sidebar)",
         borderColor: "var(--wb-border)",
       }}
     >

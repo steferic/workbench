@@ -10,6 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
@@ -18,7 +19,16 @@
         "height": 860,
         "minWidth": 860,
         "minHeight": 560,
-        "resizable": true
+        "resizable": true,
+        "transparent": true,
+        "theme": "Dark",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "windowEffects": {
+          "effects": ["hudWindow", "acrylic"],
+          "state": "active",
+          "radius": 12.0
+        }
       }
     ],
     "security": {

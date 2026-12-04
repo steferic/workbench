@@ -20,7 +20,10 @@ Cross-platform native desktop client for Workbench (macOS, Linux, Windows), buil
   - `Cmd/Ctrl+\` — Toggle Split Pinned Terminals
   - `Cmd/Ctrl+,` — Open Settings & Utilities (14 themes synced live with `xterm.js`, Agents config editor, Ambient Sounds, Tailscale Phone QR, Interactive Cross-Mac Machines console)
   - `Cmd/Ctrl+1..9` — Quick-switch sessions in the active workspace
-- **Full Workbench Parity:** Worktree isolation (switch & merge confirmation), Manager quick-launch, Terminal start-command editor, Parallel agent races, Desk decisions inbox, Project Jobs (Overview, Runs, Lessons, Prompt, Run/Force/Improve/New), Servers inspector, TODO queue + live agent steps + autosaved Notepad drawer, in-app Media Preview (images + HTML5 video), embedded Repo Map Canvas, and native OS notifications when a background agent blocks.
+- **Full Workbench Parity & Desktop Exclusives:**
+  - **Term | Thread | Diff mode switcher** per pane: toggle instantaneously (without resetting your live `xterm.js` PTY) between raw GPU terminal, **Rich Thread mode** (live-updating Markdown, fenced code blocks with 1-click Copy, collapsible tool traces, inline `workbench preview` images/video, blocked prompt quick-answers, and bottom composer), and **Interactive Diff Review** (Working Tree vs Branch vs Base, file sidebar with `+`/`-` stats, click/Shift-click lines to stage `path:line` review comments, and Send to Agent Now or Queue in TODO).
+  - **Docked Live Dev-Server Preview Pane:** Side-by-side resizable preview auto-populated from detected workspace/worktree dev servers (`src/ports.rs`), responsive viewport presets (Full / Desktop / Tablet / Mobile), side-by-side 2-URL comparison mode (ideal for parallel worktrees), and a bottom visual feedback bar that sends URL + viewport + optional screenshot attachment straight to the active agent.
+  - Worktree isolation (switch & merge confirmation), Manager quick-launch, Terminal start-command editor, Parallel agent races, Desk decisions inbox, Project Jobs (Overview, Runs, Lessons, Prompt, Run/Force/Improve/New), Servers inspector, TODO queue + live agent steps + autosaved Notepad drawer, in-app Media Preview (images + HTML5 video), embedded Repo Map Canvas, and native OS notifications when a background agent blocks.
 
 ## Development
 

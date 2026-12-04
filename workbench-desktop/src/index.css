@@ -2,45 +2,68 @@
 @import "@xterm/xterm/css/xterm.css";
 
 :root {
-  --wb-bg: #14171c;
-  --wb-surface: #1a1e25;
-  --wb-surface-2: #222730;
-  --wb-fg: #e6ebf2;
-  --wb-fg-dim: #9aa5b4;
-  --wb-fg-faint: #677282;
-  --wb-inactive: #4b5563;
-  --wb-border: #2a313c;
-  --wb-border-focused: #5ea1ff;
-  --wb-accent: #5ea1ff;
-  --wb-active: #7dd3fc;
+  color-scheme: dark;
+  --wb-bg: #13141a;
+  --wb-pane-bg: rgba(19, 20, 26, 0.94);
+  --wb-sidebar: rgba(14, 15, 20, 0.56);
+  --wb-shell: rgba(14, 15, 20, 0.44);
+  --wb-surface: #181921;
+  --wb-surface-2: #20222c;
+  --wb-surface-hover: rgba(255, 255, 255, 0.055);
+  --wb-fg: #eceff6;
+  --wb-fg-dim: #9599ab;
+  --wb-fg-faint: #636779;
+  --wb-inactive: #434656;
+  --wb-border: rgba(255, 255, 255, 0.072);
+  --wb-border-strong: rgba(255, 255, 255, 0.125);
+  --wb-border-focused: rgba(142, 168, 248, 0.5);
+  --wb-accent: #8ea8f8;
+  --wb-active: #74c7ec;
   --wb-success: #4ade80;
-  --wb-warning: #fbbf24;
-  --wb-error: #f87171;
-  --wb-info: #38bdf8;
-  --wb-special: #c084fc;
-  --wb-command: #fb923c;
-  --wb-danger: #ef4444;
-  --wb-on-accent: #0f1419;
-  --wb-selection: #28364a;
+  --wb-warning: #e8b878;
+  --wb-error: #f47885;
+  --wb-info: #7ea2f8;
+  --wb-special: #b692f6;
+  --wb-command: #e8a574;
+  --wb-danger: #f46b7a;
+  --wb-on-accent: #0d0e13;
+  --wb-selection: rgba(255, 255, 255, 0.085);
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-html,
-body,
-#root {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background-color: var(--wb-bg);
-  color: var(--wb-fg);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  user-select: none;
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: transparent;
+    color: var(--wb-fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist", "Inter", "Segoe UI", Roboto, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--wb-fg-faint);
+  }
 }
 
 /* Allow text selection inside terminal, inputs, and readable views */
@@ -51,28 +74,137 @@ textarea,
   user-select: text;
 }
 
+/* Interactive primitives */
+.wb-hover {
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+.wb-hover:hover:not(:disabled) {
+  background-color: var(--wb-surface-hover) !important;
+  color: var(--wb-fg);
+}
+
+.wb-btn {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+.wb-btn:hover:not(:disabled) {
+  background-color: var(--wb-surface-2);
+  border-color: var(--wb-border-strong);
+}
+
+.wb-input {
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.wb-input:focus {
+  border-color: var(--wb-accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wb-accent) 20%, transparent);
+}
+
+.wb-modal {
+  background-color: color-mix(in srgb, var(--wb-surface) 92%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  border-color: var(--wb-border-strong);
+  box-shadow:
+    0 32px 80px -12px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+.wb-popover {
+  background-color: color-mix(in srgb, var(--wb-surface) 94%, transparent);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border-color: var(--wb-border-strong);
+  box-shadow:
+    0 18px 44px -8px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+.wb-backdrop {
+  background-color: rgba(4, 5, 10, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Smooth fade-out at bottom of sidebar agent list */
+.wb-scroll-fade {
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 26px), transparent 100%);
+}
+
+/* Status animations */
+@keyframes wb-pulse-soft {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.48;
+    transform: scale(0.88);
+  }
+}
+
+@keyframes wb-ring-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  80%, 100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes wb-spin-smooth {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wb-dot-blocked-ring {
+  animation: wb-ring-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.wb-spinner {
+  animation: wb-spin-smooth 0.85s linear infinite;
+  transform-origin: center;
+}
+
+/* Seamless tab strip scrollbar hiding */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Terminal layout — padding belongs on the outer wrapper so FitAddon computes exact rows/cols */
 .xterm {
   height: 100%;
   width: 100%;
-  padding: 6px 8px;
+  padding: 0;
 }
 
 .xterm-viewport {
   overflow-y: auto !important;
+  background-color: transparent !important;
 }
 
-/* Subtle cross-platform scrollbars */
+/* Subtle whisper-quiet scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--wb-fg-faint) 35%, transparent);
+  background: color-mix(in srgb, var(--wb-fg-faint) 28%, transparent);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--wb-fg-dim) 55%, transparent);
+  background: color-mix(in srgb, var(--wb-fg-dim) 50%, transparent);
 }

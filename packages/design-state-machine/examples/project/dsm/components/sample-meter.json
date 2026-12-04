@@ -1,0 +1,217 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "dsm/devgen/sample-meter.py",
+  "name": "sample-meter",
+  "category": "device",
+  "description": "Sample Meter: the sample device of a project (examples/project): a level meter on a screen, and a Gain knob. What is modelled: the states, the layout and the screen (DSM.sampleMeter).",
+  "machine": {
+    "id": "sample-meter",
+    "type": "parallel",
+    "states": {
+      "power": {
+        "initial": "on",
+        "states": {
+          "on": {
+            "on": {
+              "BYPASS": "bypassed"
+            }
+          },
+          "bypassed": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "on"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 200,
+    "h": 190
+  },
+  "frame": "body",
+  "slots": {
+    "title": "Sample Meter"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        200,
+        190
+      ],
+      "style": "audio.body"
+    },
+    "power": {
+      "kind": "child",
+      "component": "dot-button",
+      "at": [
+        6,
+        3
+      ],
+      "size": [
+        14,
+        14
+      ],
+      "slots": {
+        "label": ""
+      },
+      "bind": [
+        {
+          "when": [
+            "power.on"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        }
+      ]
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        26,
+        3,
+        140,
+        14
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 10,
+      "on": "body"
+    },
+    "lcd": {
+      "kind": "box",
+      "rect": [
+        6,
+        22,
+        120,
+        166
+      ],
+      "style": "audio.display"
+    },
+    "view": {
+      "kind": "marks",
+      "rect": [
+        7,
+        23,
+        118,
+        164
+      ]
+    },
+    "secOut": {
+      "kind": "box",
+      "rect": [
+        130,
+        22,
+        64,
+        166
+      ],
+      "style": "audio.section"
+    },
+    "gain": {
+      "kind": "child",
+      "component": "knob",
+      "at": [
+        138,
+        30
+      ],
+      "slots": {
+        "label": "Gain",
+        "value": "0.0 dB"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "randomize": {
+      "kind": "child",
+      "component": "device-dice",
+      "at": [
+        152,
+        168
+      ],
+      "size": [
+        20,
+        18
+      ],
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "power.bypassed",
+      "part": "title",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "power.bypassed",
+      "part": "lcd",
+      "set": {
+        "stroke": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "event": "BYPASS",
+      "part": "title",
+      "token": "hover"
+    },
+    {
+      "event": "ENABLE",
+      "part": "title",
+      "token": "hover"
+    },
+    {
+      "part": "lcd",
+      "token": "hover"
+    }
+  ],
+  "stories": [
+    {
+      "name": "On",
+      "why": "The meter shows the level; Gain sets it.",
+      "state": [
+        "power.on"
+      ]
+    },
+    {
+      "name": "Off",
+      "why": "The device is bypassed: the screen is inactive.",
+      "state": [
+        "power.bypassed"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

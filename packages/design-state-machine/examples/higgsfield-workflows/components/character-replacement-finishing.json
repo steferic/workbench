@@ -1,0 +1,114 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "character-replacement-finishing",
+  "composition": {
+    "owner": "character-replacement"
+  },
+  "size": {
+    "w": 1328,
+    "h": 243
+  },
+  "surround": "surface.device",
+  "machine": {
+    "id": "character-replacement-finishing",
+    "initial": "ready",
+    "states": {
+      "ready": {}
+    }
+  },
+  "slots": {
+    "title": "5 / Review the result before export — untested here",
+    "paragraph-1": "Compare source and result at the run, kick, ball contact and occlusions. Check identity drift, limbs, ball motion and bystanders. Review through\nHistory and download the accepted result where the completed job offers it.",
+    "evidence": "History is visible in the live UI. Completed-job review, download/export controls, populated-input cost and final quality were not reached. The account showed all credits used. No\ngeneration or upload was made."
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        1328,
+        243
+      ],
+      "radius": "none",
+      "boundary": true
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        32,
+        32,
+        1264,
+        38
+      ],
+      "type": "heading",
+      "on": "body",
+      "font": "Arial Black, Arial, sans-serif"
+    },
+    "paragraph-1": {
+      "kind": "text",
+      "slot": "paragraph-1",
+      "rect": [
+        32,
+        88,
+        1264,
+        58
+      ],
+      "type": "body",
+      "on": "body"
+    },
+    "evidence": {
+      "kind": "text",
+      "slot": "evidence",
+      "rect": [
+        32,
+        164,
+        1264,
+        47
+      ],
+      "type": "note",
+      "on": "body"
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.section"
+      }
+    },
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "paragraph-1",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "evidence",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    }
+  ],
+  "motion": [],
+  "stories": [
+    {
+      "name": "Default",
+      "state": [
+        "ready"
+      ],
+      "why": "The composition shows its content."
+    }
+  ],
+  "ignore": [],
+  "invariants": [],
+  "still": [],
+  "theme": "editorial"
+}

@@ -68,21 +68,51 @@ pub struct ThemePaletteDto {
 fn color_hex(c: Color) -> String {
     match c {
         Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-        Color::Black => "#000000".into(),
-        Color::White => "#ffffff".into(),
-        Color::Red => "#e06c75".into(),
-        Color::Green => "#98c379".into(),
-        Color::Yellow => "#e5c07b".into(),
-        Color::Blue => "#61afef".into(),
-        Color::Magenta => "#c678dd".into(),
-        Color::Cyan => "#56b6c2".into(),
-        Color::Gray => "#abb2bf".into(),
-        Color::DarkGray => "#5c6370".into(),
-        _ => "#cccccc".into(),
+        Color::Black => "#0c0e13".into(),
+        Color::White => "#e6eaf2".into(),
+        Color::Red => "#f87171".into(),
+        Color::Green => "#4ade80".into(),
+        Color::Yellow => "#fbbf24".into(),
+        Color::Blue => "#60a5fa".into(),
+        Color::Magenta => "#c084fc".into(),
+        Color::Cyan => "#38bdf8".into(),
+        Color::Gray => "#9aa3b2".into(),
+        Color::DarkGray => "#525b6c".into(),
+        Color::Reset => "#0c0e13".into(),
+        _ => "#9aa3b2".into(),
     }
 }
 
 pub fn theme_dto(mode: ThemeMode) -> ThemePaletteDto {
+    // `Theme::DARK` intentionally uses terminal ANSI slots (`Color::Reset`,
+    // `Color::White`, `Color::DarkGray`, etc.) so the TUI inherits the host
+    // terminal's palette. For desktop GUI clients, emit a purpose-built rich
+    // dark palette with calibrated contrast and subtle borders.
+    if mode == ThemeMode::Dark {
+        return ThemePaletteDto {
+            name: mode.label().to_string(),
+            is_dark: true,
+            bg: "#13141a".into(),
+            fg: "#eceff6".into(),
+            fg_dim: "#9599ab".into(),
+            fg_faint: "#636779".into(),
+            inactive: "#434656".into(),
+            border: "#232530".into(),
+            border_focused: "#8ea8f8".into(),
+            accent: "#8ea8f8".into(),
+            active: "#74c7ec".into(),
+            success: "#4ade80".into(),
+            warning: "#e8b878".into(),
+            error: "#f47885".into(),
+            info: "#7ea2f8".into(),
+            special: "#b692f6".into(),
+            command: "#e8a574".into(),
+            danger: "#f46b7a".into(),
+            on_accent: "#0d0e13".into(),
+            selection_bg: "#232530".into(),
+        };
+    }
+
     let t: Theme = mode.palette();
     ThemePaletteDto {
         name: mode.label().to_string(),
@@ -184,6 +214,7 @@ pub struct SessionDto {
     pub worktree_path: Option<String>,
     pub worktree_branch: Option<String>,
     pub start_command: Option<String>,
+    pub resume_command: Option<String>,
     pub memory_mb: Option<u64>,
     pub memory_over: bool,
     pub has_live_pty: bool,
@@ -473,6 +504,7 @@ pub fn build_snapshot(state: &AppState) -> DesktopSnapshot {
                                 .map(|p| p.display().to_string()),
                             worktree_branch: session.worktree_branch.clone(),
                             start_command: session.start_command.clone(),
+                            resume_command: session.resume_hint.as_ref().map(|h| h.shell_command()),
                             memory_mb,
                             memory_over: state.system.memory_over.contains_key(&session.id),
                             has_live_pty: state.system.pty_handles.contains_key(&session.id),
@@ -751,5 +783,51 @@ pub fn build_snapshot(state: &AppState) -> DesktopSnapshot {
         agents_config,
         sounds,
         toasts,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex_luma(hex: &str) -> u32 {
+        let h = hex.trim_start_matches('#');
+        let r = u32::from_str_radix(&h[0..2], 16).unwrap();
+        let g = u32::from_str_radix(&h[2..4], 16).unwrap();
+        let b = u32::from_str_radix(&h[4..6], 16).unwrap();
+        (r * 299 + g * 587 + b * 114) / 1000
+    }
+
+    #[test]
+    fn dark_theme_dtos_emit_dark_backgrounds() {
+        for mode in ThemeMode::ALL {
+            let dto = theme_dto(mode);
+            let bg_luma = hex_luma(&dto.bg);
+            let fg_luma = hex_luma(&dto.fg);
+            if dto.is_dark {
+                assert!(
+                    bg_luma < 45,
+                    "{} should have a dark bg, got {} (luma {})",
+                    dto.name,
+                    dto.bg,
+                    bg_luma
+                );
+                assert!(
+                    fg_luma > 180,
+                    "{} should have a light fg, got {} (luma {})",
+                    dto.name,
+                    dto.fg,
+                    fg_luma
+                );
+            } else {
+                assert!(
+                    bg_luma > 180,
+                    "{} should have a light bg, got {} (luma {})",
+                    dto.name,
+                    dto.bg,
+                    bg_luma
+                );
+            }
+        }
     }
 }

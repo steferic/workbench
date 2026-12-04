@@ -1,0 +1,80 @@
+{
+ "invariants": [
+  {
+   "never": [
+    "availability.disabled",
+    "focus.focused"
+   ],
+   "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+  },
+  {
+   "never": [
+    "content.empty",
+    "validation.validating"
+   ],
+   "why": "A result needs content: VALIDATE is guarded on content.filled, and CONTENT_EMPTY resets the validation to idle."
+  },
+  {
+   "never": [
+    "content.empty",
+    "validation.error"
+   ],
+   "why": "A result needs content: VALIDATE is guarded on content.filled, and CONTENT_EMPTY resets the validation to idle."
+  },
+  {
+   "never": [
+    "content.empty",
+    "validation.valid"
+   ],
+   "why": "A result needs content: VALIDATE is guarded on content.filled, and CONTENT_EMPTY resets the validation to idle."
+  }
+ ],
+ "ignore": [
+  {
+   "event": "DISABLE",
+   "when": [
+    "availability.disabled",
+    "validation.error"
+   ],
+   "why": "The component is already disabled."
+  },
+  {
+   "event": "DISABLE",
+   "when": [
+    "availability.disabled",
+    "validation.valid"
+   ],
+   "why": "The component is already disabled."
+  },
+  {
+   "event": "VALIDATE_FAIL",
+   "when": "validation.idle",
+   "why": "A result arrives only while a check runs. A late result after an edit is dropped."
+  },
+  {
+   "event": "VALIDATE_FAIL",
+   "when": "validation.valid",
+   "why": "A result arrives only while a check runs. A late result after an edit is dropped."
+  },
+  {
+   "event": "VALIDATE_OK",
+   "when": "validation.idle",
+   "why": "A result arrives only while a check runs. A late result after an edit is dropped."
+  },
+  {
+   "event": "VALIDATE_OK",
+   "when": "validation.error",
+   "why": "A result arrives only while a check runs. A late result after an edit is dropped."
+  }
+ ],
+ "still": [
+  {
+   "to": "content.filled",
+   "why": "The text and the placeholder swap at once: a fade would show both."
+  },
+  {
+   "to": "content.empty",
+   "why": "The text and the placeholder swap at once: a fade would show both."
+  }
+ ]
+}

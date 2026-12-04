@@ -1,0 +1,57 @@
+{
+  "schema": "dsm-canvas-v1",
+  "revision": 0,
+  "name": "workbench",
+  "activeSystem": "ableton",
+  "boards": [
+    {
+      "id": "system-ableton",
+      "kind": "system",
+      "name": "Ableton / Design system",
+      "systemId": "ableton",
+      "x": 60,
+      "y": 60,
+      "width": 520,
+      "height": 450
+    },
+    {
+      "id": "system-neomorphic",
+      "kind": "system",
+      "name": "Neomorphic / Design system",
+      "systemId": "neomorphic",
+      "x": 630,
+      "y": 60,
+      "width": 520,
+      "height": 450
+    },
+    {
+      "id": "component-ableton",
+      "kind": "component",
+      "name": "Interaction study",
+      "component": "chip-panel",
+      "systemId": "ableton",
+      "x": 60,
+      "y": 570,
+      "width": 520,
+      "height": 330,
+      "story": "Off"
+    },
+    {
+      "id": "component-neomorphic",
+      "kind": "component",
+      "name": "Same behavior. Another surface.",
+      "component": "chip-panel",
+      "systemId": "neomorphic",
+      "x": 630,
+      "y": 570,
+      "width": 520,
+      "height": 330,
+      "story": "Off"
+    }
+  ],
+  "selection": [
+    "system-ableton"
+  ],
+  "buildSystemId": "ableton",
+  "visualPatternsEnabled": true
+}

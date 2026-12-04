@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.DS_Store
+.local/
+
+# Canvas process state; keep canvas.json and design-system files in Git.
+.dsm/editor.lock
+.dsm/editor.port
+.dsm/*.tmp
+
+.dsm/chat.json
+
+# Local agent files and browser captures.
+.playwright-mcp/
+*.local.md
+
+# The cache of slow checks (tools/cache.js).
+.cache/
+__pycache__/

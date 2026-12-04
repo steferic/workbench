@@ -1,0 +1,528 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "rack-macro",
+  "surround": "surface.section",
+  "description": "One macro of a rack, a column of the macros view: its name, a knob (the value of the macro), a Map chip and the list of controls that it turns, each with its range (up to three; the count says how many there are). Map starts a wait: the rack shows its chain, and each control that a person clicks joins the list (a second click takes it off). While the macro waits, the column has an outline and the chip says Done. The knob, the chip and the rows are widgets of their own. The names, the numbers and the count belong to the host.",
+  "machine": {
+    "id": "rack-macro",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "mapping": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "MAP.ON": "mapping"
+            }
+          },
+          "mapping": {
+            "tags": [
+              "waiting"
+            ],
+            "on": {
+              "MAP.OFF": "idle"
+            }
+          }
+        }
+      },
+      "targets": {
+        "initial": "none",
+        "states": {
+          "none": {
+            "on": {
+              "TARGETS.ONE": "one",
+              "TARGETS.TWO": "two",
+              "TARGETS.THREE": "three"
+            }
+          },
+          "one": {
+            "on": {
+              "TARGETS.NONE": "none",
+              "TARGETS.TWO": "two",
+              "TARGETS.THREE": "three"
+            }
+          },
+          "two": {
+            "on": {
+              "TARGETS.NONE": "none",
+              "TARGETS.ONE": "one",
+              "TARGETS.THREE": "three"
+            }
+          },
+          "three": {
+            "on": {
+              "TARGETS.NONE": "none",
+              "TARGETS.ONE": "one",
+              "TARGETS.TWO": "two"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 101,
+    "h": 166
+  },
+  "slots": {
+    "name": "Macro 1",
+    "count": "",
+    "empty": "no controls",
+    "emptyMapping": "click controls…"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        101,
+        166
+      ],
+      "radius": 4
+    },
+    "mapRing": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        101,
+        166
+      ],
+      "radius": 4
+    },
+    "name": {
+      "kind": "text",
+      "slot": "name",
+      "rect": [
+        4,
+        1,
+        93,
+        12
+      ],
+      "align": "center",
+      "type": "label",
+      "size": 9,
+      "on": "body"
+    },
+    "knob": {
+      "kind": "child",
+      "component": "knob",
+      "at": [
+        26.5,
+        14
+      ],
+      "slots": {
+        "label": "",
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "map": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        6,
+        76
+      ],
+      "size": [
+        46,
+        15
+      ],
+      "slots": {
+        "label": "Map"
+      },
+      "bind": [
+        {
+          "when": [
+            "mapping.mapping"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF",
+          "slot": {
+            "label": "Done"
+          },
+          "otherwiseSlot": {
+            "label": "Map"
+          }
+        },
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "count": {
+      "kind": "text",
+      "slot": "count",
+      "rect": [
+        56,
+        76,
+        41,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 8,
+      "on": "body"
+    },
+    "empty": {
+      "kind": "text",
+      "slot": "empty",
+      "rect": [
+        4,
+        104,
+        93,
+        12
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 8,
+      "on": "body"
+    },
+    "t1": {
+      "kind": "child",
+      "component": "rack-target",
+      "at": [
+        3,
+        95
+      ],
+      "slots": {
+        "label": "Control"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "t2": {
+      "kind": "child",
+      "component": "rack-target",
+      "at": [
+        3,
+        119
+      ],
+      "slots": {
+        "label": "Control"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "t3": {
+      "kind": "child",
+      "component": "rack-target",
+      "at": [
+        3,
+        143
+      ],
+      "slots": {
+        "label": "Control"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.group",
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "part": "mapRing",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.5,
+        "hidden": true
+      }
+    },
+    {
+      "part": "name",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "count",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "empty",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "targets.none",
+      "part": "count",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "empty",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "targets.none",
+      "part": "empty",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "part": "t1",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "t2",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "t3",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "targets.one",
+      "part": "t1",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "targets.two",
+      "part": "t1",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "targets.three",
+      "part": "t1",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "targets.two",
+      "part": "t2",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "targets.three",
+      "part": "t2",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "targets.three",
+      "part": "t3",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "mapping.mapping",
+      "part": "mapRing",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "mapping.mapping",
+      "part": "name",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "when": "mapping.mapping",
+      "part": "empty",
+      "set": {
+        "slot": "emptyMapping"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "name",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "count",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "empty",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "mapRing",
+      "token": "hover"
+    },
+    {
+      "part": "name",
+      "token": "hover"
+    },
+    {
+      "part": "count",
+      "token": "swap"
+    },
+    {
+      "part": "empty",
+      "token": "swap"
+    },
+    {
+      "part": "t1",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "t2",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "t3",
+      "token": "panel-reveal"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "stories": [
+    {
+      "name": "No controls",
+      "why": "A new macro: the knob, the Map chip, and a note that it turns nothing yet.",
+      "state": [
+        "targets.none",
+        "mapping.idle",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "One control",
+      "why": "A macro that turns one control.",
+      "state": [
+        "targets.one",
+        "mapping.idle"
+      ]
+    },
+    {
+      "name": "Three controls",
+      "why": "A macro that turns three controls (the column shows up to three).",
+      "state": [
+        "targets.three",
+        "mapping.idle"
+      ]
+    },
+    {
+      "name": "Mapping",
+      "why": "The macro waits for a click on a control of the rack: an outline, and the chip says Done.",
+      "state": [
+        "mapping.mapping",
+        "targets.two"
+      ],
+      "children": {
+        "map": [
+          "value.on"
+        ]
+      }
+    },
+    {
+      "name": "Mapping, empty",
+      "why": "The macro waits, and has nothing yet.",
+      "state": [
+        "mapping.mapping",
+        "targets.none"
+      ]
+    },
+    {
+      "name": "Off",
+      "why": "The rack is off.",
+      "state": [
+        "availability.disabled",
+        "targets.two"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

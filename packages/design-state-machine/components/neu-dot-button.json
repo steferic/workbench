@@ -1,0 +1,387 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "neu-dot-button",
+  "description": "The power dot of a camera node in the neumorphic style: a small raised round button with a LED in it, orange-red when the node is on. Same machine, intents and keys as `dot-button`.",
+  "machine": {
+    "id": "neu-dot-button",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "off",
+        "states": {
+          "off": {
+            "on": {
+              "VALUE_ON": "on"
+            }
+          },
+          "on": {
+            "on": {
+              "VALUE_OFF": "off"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 14,
+    "h": 14
+  },
+  "slots": {
+    "label": ""
+  },
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        14,
+        14
+      ],
+      "radius": 7,
+      "surface": "button",
+      "boundary": true
+    },
+    "led": {
+      "kind": "path",
+      "points": [
+        [
+          7,
+          7
+        ],
+        [
+          7.01,
+          7
+        ]
+      ]
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        0,
+        0,
+        14,
+        14
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 8,
+      "on": "hit"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 2
+    }
+  },
+  "look": [
+    {
+      "part": "hit",
+      "set": {
+        "fill": "surface.raised",
+        "elevation": "raised"
+      }
+    },
+    {
+      "part": "led",
+      "set": {
+        "stroke": "line.display",
+        "width": 4
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "led",
+      "set": {
+        "stroke": "state.on"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "hit",
+      "set": {
+        "elevation": "raised-lg"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "hit",
+      "set": {
+        "elevation": "raised-sm"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "hit",
+      "set": {
+        "elevation": "raised-sm"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "led",
+      "set": {
+        "stroke": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "hit",
+      "token": "hover"
+    },
+    {
+      "to": "interaction.pressed",
+      "part": "hit",
+      "token": "press"
+    },
+    {
+      "from": "interaction.pressed",
+      "part": "hit",
+      "token": "press"
+    },
+    {
+      "part": "led",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "led",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "led",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "toggle",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Off",
+      "why": "Off: a raised dot with a grey LED.",
+      "state": [
+        "value.off",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "On",
+      "why": "On: the LED is orange-red.",
+      "state": [
+        "value.on",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the dot.",
+      "state": [
+        "interaction.hover",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Pressed",
+      "why": "The pointer is down.",
+      "state": [
+        "interaction.pressed",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "value.off",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled, on",
+      "why": "The device is off; a dot still shows its value.",
+      "state": [
+        "availability.disabled",
+        "value.on"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": [],
+  "theme": "neumorphic"
+}

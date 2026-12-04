@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-dsm-motion="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSM Component Gallery</title>
+<style>
+/*TOKENS*/
+:root { --bg: var(--dsm-color-surface-display); --panel: var(--dsm-color-surface-device); --ink: var(--dsm-color-text-surface); --dim: var(--dsm-color-text-surface-quiet); --rule: var(--dsm-color-line-surface); --warn: #E0A458; --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.5 var(--font); }
+header { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--rule); }
+header h1 { font-size: 14px; margin: 0; font-weight: 600; }
+header nav { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
+header nav b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; margin-left: 10px; }
+header a { color: var(--dim); text-decoration: none; }
+header a:hover { color: var(--ink); }
+header label { margin-left: auto; color: var(--dim); display: flex; gap: 8px; align-items: center; }
+select, button { font: inherit; color: var(--ink); background: var(--dsm-color-surface-raised); border: 1px solid var(--dsm-color-line-control); border-radius: 3px; padding: 3px 8px; }
+button { cursor: pointer; }
+button:disabled { color: var(--dsm-color-state-inactive); border-color: var(--rule); cursor: not-allowed; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--dsm-color-line-focus); outline-offset: 1px; }
+main { max-width: 1120px; margin: 0 auto; padding: 8px 24px 96px; }
+section.comp { padding-top: 40px; }
+h2 { font-size: 20px; margin: 0 0 4px; }
+h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 28px 0 8px; font-weight: 600; }
+p.lede { color: var(--dim); max-width: 70ch; margin: 0 0 16px; }
+.live { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 16px; }
+@media (max-width: 720px) { .live { grid-template-columns: 1fr; } }
+.stage { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; min-height: 160px; display: grid; place-items: center; padding: 24px; }
+.live.device { grid-template-columns: minmax(0, 1fr); }
+.live.device .stage { justify-items: start; overflow: auto; }
+.side { display: grid; gap: 12px; align-content: start; }
+.events { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font: 11px/1 ui-monospace, Menlo, monospace; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 3px; color: var(--dim); }
+.chip b { color: var(--ink); font-weight: 500; }
+.change { font: 11px/1.5 ui-monospace, Menlo, monospace; color: var(--dim); min-height: 3em; }
+.change em { color: var(--dsm-color-signal-primary); font-style: normal; }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge { padding: 6px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); }
+.badge b { font-size: 16px; display: block; }
+.badge span { color: var(--dim); font-size: 11px; }
+.badge.gap { border-color: var(--warn); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tile { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; display: grid; gap: 10px; text-align: left; color: inherit; cursor: pointer; }
+.tile:hover { border-color: var(--dsm-color-line-control); }
+.tile.now { border-color: var(--dsm-color-signal-primary); }
+.tile .art { min-height: 64px; display: grid; place-items: center; }
+.tile .name { font: 10px/1.4 ui-monospace, Menlo, monospace; color: var(--dim); word-break: break-word; }
+.tile .name i { color: var(--ink); font-style: normal; margin-right: 4px; }
+.tile.no { cursor: default; background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--rule) 60%, transparent) 6px 7px); border-style: dashed; }
+.tile.no .art { color: var(--dim); font-size: 11px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 11px; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--rule); text-align: center; white-space: nowrap; }
+th { color: var(--dim); font-weight: 500; font-family: ui-monospace, Menlo, monospace; background: var(--panel); }
+th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--panel); }
+td.ig { color: var(--dsm-color-state-inactive); }
+td.self { color: var(--dim); }
+td.go { color: var(--ink); font-weight: 600; }
+.notes { margin: 0; padding-left: 18px; color: var(--dim); }
+.notes li { margin: 4px 0; }
+.notes li.err { color: var(--ink); border-left: 2px solid #E0665C; padding-left: 8px; list-style: none; margin-left: -18px; }
+.notes li.warn { border-left: 2px solid var(--warn); padding-left: 8px; list-style: none; margin-left: -18px; }
+.notes li.ok { color: var(--dsm-color-state-on); list-style: none; margin-left: -18px; }
+.notes li span { color: var(--dim); }
+.notes code, p code { font: 11px ui-monospace, Menlo, monospace; color: var(--ink); }
+/* A component is an SVG made by DSM.web.svg from the scene of its state. */
+.cmp { display: block; overflow: visible; }
+.cmp [data-part] { transition: none; }
+.cmp.live-el { cursor: pointer; touch-action: none; outline: none; }
+.cmp.live-el [data-part="body"] { pointer-events: all; }
+.hitlist { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DSM Component Gallery</h1>
+  <nav id="nav"></nav>
+  <label>Motion <select id="motion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="static">Static</option></select></label>
+</header>
+<main id="main"></main>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>

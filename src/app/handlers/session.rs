@@ -810,6 +810,7 @@ fn restart_session(
                 s.dangerously_skip_permissions,
                 s.worktree_path.clone(),
                 s.provider_session_id.clone(),
+                s.resume_hint.clone(),
             )
         });
 
@@ -820,6 +821,7 @@ fn restart_session(
         dangerously_skip_permissions,
         worktree_path,
         provider_session_id,
+        resume_hint,
     )) = session_info
     else {
         return;
@@ -883,7 +885,12 @@ fn restart_session(
             state.ui.focus = FocusPanel::OutputPane;
 
             if agent_type.is_terminal() {
-                if let Some(cmd) = start_command {
+                let effective_cmd = resume_hint
+                    .as_ref()
+                    .map(|h| h.shell_command())
+                    .filter(|s| !s.is_empty())
+                    .or(start_command);
+                if let Some(cmd) = effective_cmd {
                     if !cmd.is_empty() {
                         let tx = action_tx.clone();
                         let sid = session_id;

@@ -1,0 +1,375 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/seq.py",
+  "name": "slot-row",
+  "description": "One mapping slot of LFO-Seq: a source (V, the value, or T, the gate), the slot number, the Map chip, a floor and a ceiling (min and max, in percent of the target range: a min above the max inverts the slot), and a clear button. The floor, the ceiling and the clear button work only when the slot is mapped. The slot is one of six; the device says which of them waits for a parameter.",
+  "machine": {
+    "id": "slot-row",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "mapping": {
+        "initial": "stable",
+        "states": {
+          "stable": {
+            "initial": "unmapped",
+            "on": {
+              "MAP": "learning",
+              "CLEAR": ".unmapped",
+              "RESTORE": ".mapped",
+              "RESTORE_MISSING": ".unavailable"
+            },
+            "states": {
+              "unmapped": {},
+              "mapped": {
+                "on": {
+                  "TARGET_REMOVED": "unavailable"
+                }
+              },
+              "unavailable": {
+                "on": {
+                  "TARGET_RESTORED": "mapped"
+                },
+                "tags": [
+                  "alert"
+                ]
+              },
+              "last": {
+                "type": "history"
+              }
+            }
+          },
+          "learning": {
+            "tags": [
+              "waiting"
+            ],
+            "on": {
+              "SELECT": "stable.mapped",
+              "CANCEL": "stable.last",
+              "CLEAR": "stable.unmapped",
+              "MAP": "stable.last"
+            }
+          }
+        }
+      },
+      "source": {
+        "initial": "v",
+        "states": {
+          "v": {
+            "on": {
+              "SOURCE.TOGGLE": "t"
+            }
+          },
+          "t": {
+            "on": {
+              "SOURCE.TOGGLE": "v"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 154,
+    "h": 15
+  },
+  "slots": {
+    "num": "1"
+  },
+  "parts": {
+    "src": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        0,
+        0
+      ],
+      "size": [
+        22,
+        15
+      ],
+      "slots": {
+        "label": "V"
+      },
+      "bind": [
+        {
+          "when": [
+            "source.t"
+          ],
+          "slot": {
+            "label": "T"
+          },
+          "otherwiseSlot": {
+            "label": "V"
+          }
+        },
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "numtext": {
+      "kind": "text",
+      "slot": "num",
+      "rect": [
+        24,
+        3,
+        8,
+        9
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9
+    },
+    "map": {
+      "kind": "child",
+      "component": "chip-map",
+      "at": [
+        34,
+        0
+      ],
+      "bind": [
+        {
+          "when": [
+            "mapping.learning"
+          ],
+          "send": "MAP",
+          "otherwise": "CANCEL"
+        },
+        {
+          "when": [
+            "mapping.stable.mapped"
+          ],
+          "send": "RESTORE"
+        },
+        {
+          "when": [
+            "mapping.stable.unavailable"
+          ],
+          "send": "RESTORE_MISSING"
+        },
+        {
+          "when": [
+            "mapping.stable.unmapped"
+          ],
+          "send": "CLEAR"
+        },
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "min": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        75,
+        0
+      ],
+      "size": [
+        30,
+        15
+      ],
+      "slots": {
+        "value": "0%"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "availability.disabled",
+            "mapping.stable.unmapped",
+            "mapping.learning"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "max": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        106,
+        0
+      ],
+      "size": [
+        30,
+        15
+      ],
+      "slots": {
+        "value": "100%"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "availability.disabled",
+            "mapping.stable.unmapped",
+            "mapping.learning"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "clear": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        139,
+        0
+      ],
+      "size": [
+        15,
+        15
+      ],
+      "slots": {
+        "label": "×"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "availability.disabled",
+            "mapping.stable.unmapped",
+            "mapping.learning"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "numtext",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "numtext",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "numtext",
+      "token": "hover"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Empty",
+      "why": "The Map chip says Map; min, max and clear are off.",
+      "state": [
+        "mapping.stable.unmapped",
+        "availability.enabled",
+        "source.v"
+      ]
+    },
+    {
+      "name": "Waiting for a parameter",
+      "why": "The Map chip breathes.",
+      "state": [
+        "mapping.learning"
+      ]
+    },
+    {
+      "name": "Mapped",
+      "why": "The chip names the target; min, max and clear work.",
+      "state": [
+        "mapping.stable.mapped",
+        "source.v"
+      ]
+    },
+    {
+      "name": "Source T",
+      "why": "The source switch says T: the slot follows the gate.",
+      "state": [
+        "source.t",
+        "mapping.stable.mapped"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "mapping.stable",
+      "why": "There is no wait to cancel."
+    },
+    {
+      "event": "RESTORE",
+      "when": "mapping.learning",
+      "why": "A restore does not interrupt a wait for a parameter."
+    },
+    {
+      "event": "RESTORE_MISSING",
+      "when": "mapping.learning",
+      "why": "A restore does not interrupt a wait for a parameter."
+    },
+    {
+      "event": "SELECT",
+      "when": "mapping.stable",
+      "why": "There is no wait to end. SELECT ends a wait for a parameter."
+    },
+    {
+      "event": "TARGET_REMOVED",
+      "when": "mapping.stable.unmapped",
+      "why": "Only a mapped slot can lose its target."
+    },
+    {
+      "event": "TARGET_REMOVED",
+      "when": "mapping.learning",
+      "why": "Only a mapped slot can lose its target."
+    },
+    {
+      "event": "TARGET_RESTORED",
+      "when": "mapping.stable.unmapped",
+      "why": "Only a slot with a missing target can get it back."
+    },
+    {
+      "event": "TARGET_RESTORED",
+      "when": "mapping.learning",
+      "why": "Only a slot with a missing target can get it back."
+    }
+  ],
+  "still": []
+}

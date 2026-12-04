@@ -1,0 +1,736 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "select",
+  "description": "A popup list of choices. The parameter owns the value and the list; this machine owns the popup, the highlight and the focus. A highlight exists only while the popup is open.",
+  "machine": {
+    "id": "select",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              },
+              "POINTER_DOWN": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred"
+            }
+          }
+        }
+      },
+      "popup": {
+        "initial": "closed",
+        "states": {
+          "closed": {
+            "on": {
+              "POINTER_DOWN": {
+                "target": "open",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              },
+              "KEY_OPEN": {
+                "target": "open",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "focus.focused"
+                  }
+                }
+              }
+            }
+          },
+          "open": {
+            "initial": "browsing",
+            "on": {
+              "POINTER_DOWN": "closed",
+              "POINTER_OUTSIDE": "closed",
+              "KEY_ESCAPE": "closed",
+              "BLUR": "closed",
+              "DISABLE": "closed",
+              "ITEM_CLICK": {
+                "target": "closed",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "highlight.item"
+                  }
+                },
+                "actions": "choose"
+              },
+              "KEY_CHOOSE": {
+                "target": "closed",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "highlight.item"
+                  }
+                },
+                "actions": "choose"
+              }
+            },
+            "states": {
+              "browsing": {
+                "on": {
+                  "SEARCH": "searching"
+                }
+              },
+              "searching": {
+                "on": {
+                  "SEARCH_CLEAR": "browsing"
+                }
+              }
+            }
+          }
+        }
+      },
+      "highlight": {
+        "initial": "none",
+        "states": {
+          "none": {
+            "on": {
+              "ITEM_ENTER": {
+                "target": "item",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "popup.open"
+                  }
+                }
+              },
+              "KEY_NEXT": {
+                "target": "item",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "popup.open"
+                  }
+                }
+              }
+            }
+          },
+          "item": {
+            "on": {
+              "ITEM_ENTER": {
+                "actions": "move"
+              },
+              "KEY_NEXT": {
+                "actions": "move"
+              },
+              "ITEM_LEAVE": "none",
+              "POINTER_DOWN": "none",
+              "POINTER_OUTSIDE": "none",
+              "KEY_ESCAPE": "none",
+              "BLUR": "none",
+              "DISABLE": "none",
+              "ITEM_CLICK": "none",
+              "KEY_CHOOSE": "none"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "empty",
+        "states": {
+          "empty": {
+            "on": {
+              "VALUE_SET": "chosen"
+            }
+          },
+          "chosen": {
+            "on": {
+              "VALUE_CLEAR": "empty"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 176,
+    "h": 96
+  },
+  "slots": {
+    "value": "Saw",
+    "placeholder": "Choose a wave",
+    "query": "sq",
+    "chevron": "▾",
+    "itemA": "Saw",
+    "itemB": "Square"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        176,
+        32
+      ],
+      "radius": "control",
+      "boundary": true
+    },
+    "value": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        10,
+        0,
+        140,
+        32
+      ],
+      "align": "left",
+      "type": "value",
+      "on": "body"
+    },
+    "chevron": {
+      "kind": "text",
+      "slot": "chevron",
+      "rect": [
+        150,
+        0,
+        20,
+        32
+      ],
+      "align": "center",
+      "type": "value",
+      "on": "body"
+    },
+    "list": {
+      "kind": "box",
+      "rect": [
+        0,
+        36,
+        176,
+        56
+      ],
+      "radius": "panel"
+    },
+    "highlight": {
+      "kind": "box",
+      "rect": [
+        4,
+        40,
+        168,
+        24
+      ],
+      "radius": "control"
+    },
+    "itemA": {
+      "kind": "text",
+      "slot": "itemA",
+      "rect": [
+        10,
+        40,
+        156,
+        24
+      ],
+      "align": "left",
+      "type": "label",
+      "on": "list"
+    },
+    "itemB": {
+      "kind": "text",
+      "slot": "itemB",
+      "rect": [
+        10,
+        64,
+        156,
+        24
+      ],
+      "align": "left",
+      "type": "label",
+      "on": "list"
+    },
+    "focus": {
+      "kind": "ring",
+      "around": "body",
+      "outset": 3
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.device",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "part": "value",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "chevron",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "list",
+      "set": {
+        "fill": "surface.raised",
+        "stroke": "line.control",
+        "hidden": true
+      }
+    },
+    {
+      "part": "highlight",
+      "set": {
+        "fill": "line.display",
+        "hidden": true
+      }
+    },
+    {
+      "part": "itemA",
+      "set": {
+        "text": "text.surface",
+        "hidden": true
+      }
+    },
+    {
+      "part": "itemB",
+      "set": {
+        "text": "text.surface",
+        "hidden": true
+      }
+    },
+    {
+      "when": "value.empty",
+      "part": "value",
+      "set": {
+        "slot": "placeholder",
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "body",
+      "set": {
+        "stroke": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "focus",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "body",
+      "set": {
+        "fill": "surface.raised",
+        "stroke": "line.focus"
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "list",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "itemA",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "itemB",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "popup.open.searching",
+      "part": "value",
+      "set": {
+        "slot": "query",
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "highlight.item",
+      "part": "highlight",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "body",
+      "set": {
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "value",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "to": "interaction.hover",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "from": "interaction.hover",
+      "to": "interaction.rest",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "to": "focus.focused",
+      "part": "focus",
+      "token": "settle"
+    },
+    {
+      "from": "focus.focused",
+      "to": "focus.blurred",
+      "part": "focus",
+      "token": "settle"
+    },
+    {
+      "to": "popup.open",
+      "part": "list",
+      "token": "panel-reveal"
+    },
+    {
+      "to": "popup.open",
+      "part": "itemA",
+      "token": "panel-reveal"
+    },
+    {
+      "to": "popup.open",
+      "part": "itemB",
+      "token": "panel-reveal"
+    },
+    {
+      "to": "highlight.item",
+      "part": "highlight",
+      "token": "hover"
+    },
+    {
+      "from": "highlight.item",
+      "to": "highlight.none",
+      "part": "highlight",
+      "token": "hover"
+    },
+    {
+      "to": "popup.open",
+      "part": "body",
+      "token": "settle"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "intents": [
+    {
+      "name": "open",
+      "pointer": [
+        "POINTER_DOWN"
+      ],
+      "keyboard": [
+        "KEY_OPEN"
+      ]
+    },
+    {
+      "name": "navigate",
+      "pointer": [
+        "ITEM_ENTER"
+      ],
+      "keyboard": [
+        "KEY_NEXT"
+      ]
+    },
+    {
+      "name": "choose",
+      "pointer": [
+        "ITEM_CLICK"
+      ],
+      "keyboard": [
+        "KEY_CHOOSE"
+      ]
+    },
+    {
+      "name": "dismiss",
+      "pointer": [
+        "POINTER_OUTSIDE"
+      ],
+      "keyboard": [
+        "KEY_ESCAPE"
+      ]
+    },
+    {
+      "name": "search",
+      "pointer": [],
+      "keyboard": [
+        "SEARCH",
+        "SEARCH_CLEAR"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_OPEN",
+      "when": "popup.closed"
+    },
+    {
+      "key": " ",
+      "event": "KEY_OPEN",
+      "when": "popup.closed"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_OPEN",
+      "when": "popup.closed"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_NEXT"
+    },
+    {
+      "key": "ArrowUp",
+      "event": "KEY_NEXT"
+    },
+    {
+      "key": "Enter",
+      "event": "KEY_CHOOSE"
+    },
+    {
+      "key": "Escape",
+      "event": "KEY_ESCAPE"
+    },
+    {
+      "key": "Character",
+      "event": "SEARCH"
+    },
+    {
+      "key": "Backspace",
+      "event": "SEARCH_CLEAR"
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "popup.open"
+      ],
+      "why": "POINTER_DOWN and KEY_OPEN are guarded on enabled, and DISABLE closes the popup."
+    },
+    {
+      "never": [
+        "popup.open",
+        "focus.blurred"
+      ],
+      "why": "An open popup always has focus: POINTER_DOWN focuses the component as it opens, and BLUR closes the popup."
+    },
+    {
+      "never": [
+        "popup.closed",
+        "highlight.item"
+      ],
+      "why": "A highlight exists only in an open list: ITEM_ENTER and KEY_NEXT are guarded on popup.open, and every close resets the highlight."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "ITEM_CLICK",
+      "when": "highlight.none",
+      "why": "There is no highlighted item to choose. The adapter sends ITEM_ENTER before ITEM_CLICK."
+    },
+    {
+      "event": "KEY_CHOOSE",
+      "when": "highlight.none",
+      "why": "There is no highlighted item to choose. The adapter sends ITEM_ENTER before ITEM_CLICK."
+    },
+    {
+      "event": "SEARCH",
+      "when": "popup.closed",
+      "why": "Typing in a closed popup does not search. The list must be open."
+    },
+    {
+      "event": "SEARCH_CLEAR",
+      "when": "popup.closed",
+      "why": "Typing in a closed popup does not search. The list must be open."
+    }
+  ],
+  "still": [
+    {
+      "from": "popup.open",
+      "to": "popup.closed",
+      "why": "A popup that closes must not linger over the next control."
+    },
+    {
+      "event": "VALUE_SET",
+      "why": "The text swaps at once: a fade between two words would show both."
+    },
+    {
+      "event": "VALUE_CLEAR",
+      "why": "The text swaps at once: a fade between two words would show both."
+    },
+    {
+      "to": "popup.open.searching",
+      "why": "The typed query replaces the value text at once."
+    },
+    {
+      "from": "popup.open.searching",
+      "to": "popup.open.browsing",
+      "why": "The value text returns at once when the query is empty."
+    }
+  ],
+  "stories": [
+    {
+      "name": "Closed",
+      "why": "The default look.",
+      "state": [
+        "popup.closed",
+        "value.chosen",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Empty",
+      "why": "No value yet: the placeholder shows.",
+      "state": [
+        "popup.closed",
+        "value.empty",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Open",
+      "why": "The list is open.",
+      "state": [
+        "popup.open.browsing",
+        "highlight.none"
+      ]
+    },
+    {
+      "name": "Highlighted",
+      "why": "An item is highlighted.",
+      "state": [
+        "highlight.item",
+        "popup.open.browsing"
+      ]
+    },
+    {
+      "name": "Searching",
+      "why": "The user typed a query.",
+      "state": [
+        "popup.open.searching",
+        "highlight.none"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "It cannot be opened.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ]
+}

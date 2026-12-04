@@ -1,0 +1,119 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/variants.py",
+  "name": "plate",
+  "surround": "surface.section",
+  "description": "A title plate for a section or a group: a dark plate with a centred name, as the External and SC Filter plates of Auto Filter. It has no interaction. The device sets its width.",
+  "machine": {
+    "id": "plate",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 60,
+    "h": 16
+  },
+  "slots": {
+    "label": "External"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        60,
+        16
+      ],
+      "radius": "compact"
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        0,
+        0,
+        60,
+        16
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 10,
+      "on": "body"
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.display"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.display"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Enabled",
+      "why": "A dark plate with the name of the section.",
+      "state": [
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

@@ -1,0 +1,8 @@
+{
+  "description": "The device keeps past material instead of the live input: frozen audio, a frozen spectrum, latched notes, a held chord, a drone, moshed frames. One region, one look (state.held with a label); the device's own word (Freeze, Latch, Hold, Free, Mosh) is only the label, from compose({ labels: { hold: ... } }). Holding can stop recording without stopping playback, so it is independent of signal.",
+  "initial": "live",
+  "states": {
+    "live": { "on": { "HOLD_ON": "held" } },
+    "held": { "on": { "HOLD_OFF": "live" }, "tags": ["held"] }
+  }
+}

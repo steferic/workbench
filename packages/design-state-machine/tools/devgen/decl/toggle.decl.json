@@ -1,0 +1,53 @@
+{
+ "invariants": [
+  {
+   "never": [
+    "availability.disabled",
+    "interaction.hover"
+   ],
+   "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+  },
+  {
+   "never": [
+    "availability.disabled",
+    "interaction.pressed"
+   ],
+   "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends pressed back to rest."
+  },
+  {
+   "never": [
+    "availability.disabled",
+    "focus.focused"
+   ],
+   "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+  }
+ ],
+ "ignore": [
+  {
+   "event": "KEY_ACTIVATE",
+   "when": "focus.blurred",
+   "why": "A key acts only on the component that has focus."
+  },
+  {
+   "event": "POINTER_DOWN",
+   "when": "interaction.rest",
+   "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+  },
+  {
+   "event": "POINTER_ENTER",
+   "when": "interaction.pressed",
+   "why": "The pointer is already over the component."
+  },
+  {
+   "event": "POINTER_UP",
+   "when": "interaction.rest",
+   "why": "A release without a press or a drag does nothing."
+  }
+ ],
+ "still": [
+  {
+   "event": "POINTER_DOWN",
+   "why": "A press must show at once. A fade would make the component feel late."
+  }
+ ]
+}

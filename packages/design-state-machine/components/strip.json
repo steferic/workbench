@@ -1,0 +1,462 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/variants.py",
+  "name": "strip",
+  "surround": "surface.group",
+  "description": "The strip of a collapsible section, as the Sidechain strip of Auto Filter: a narrow, dark bar at the edge of a device with a triangle at the top, the name of the section turned on its side, and a light at the bottom. A click opens or closes the section. The strip does not draw the section: the device does.",
+  "machine": {
+    "id": "strip",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "off",
+        "states": {
+          "off": {
+            "on": {
+              "VALUE_ON": "on"
+            }
+          },
+          "on": {
+            "on": {
+              "VALUE_OFF": "off"
+            }
+          }
+        }
+      },
+      "light": {
+        "initial": "dark",
+        "states": {
+          "dark": {
+            "on": {
+              "LIGHT_ON": "lit"
+            }
+          },
+          "lit": {
+            "on": {
+              "LIGHT_OFF": "dark"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 16,
+    "h": 166
+  },
+  "slots": {
+    "label": "Sidechain",
+    "chevron": "▸",
+    "chevronOpen": "◂"
+  },
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        16,
+        166
+      ],
+      "radius": "section"
+    },
+    "chevron": {
+      "kind": "text",
+      "slot": "chevron",
+      "rect": [
+        0,
+        5,
+        16,
+        14
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 12,
+      "on": "hit"
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        -52,
+        68,
+        120,
+        16
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 10,
+      "angle": -90,
+      "on": "hit"
+    },
+    "led": {
+      "kind": "box",
+      "rect": [
+        5,
+        152,
+        6,
+        6
+      ],
+      "radius": "indicator"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 1.5
+    }
+  },
+  "look": [
+    {
+      "part": "hit",
+      "set": {
+        "fill": "surface.group",
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "part": "chevron",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "led",
+      "set": {
+        "fill": "line.display"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "hit",
+      "set": {
+        "fill": "surface.section"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "hit",
+      "set": {
+        "fill": "surface.section",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "chevron",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "label",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "chevron",
+      "set": {
+        "slot": "chevronOpen",
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "label",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "light.lit",
+      "part": "led",
+      "set": {
+        "fill": "signal.primary"
+      }
+    },
+    {
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      },
+      "when": "focus.focused"
+    },
+    {
+      "when": "availability.disabled",
+      "part": "chevron",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": [
+        "availability.disabled",
+        "light.lit"
+      ],
+      "part": "led",
+      "set": {
+        "fill": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "hit",
+      "token": "hover"
+    },
+    {
+      "part": "chevron",
+      "token": "swap"
+    },
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "part": "led",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "toggle",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Closed",
+      "why": "The section is closed: the triangle points to the section, the name is quiet.",
+      "state": [
+        "value.off",
+        "interaction.rest",
+        "focus.blurred",
+        "light.dark"
+      ]
+    },
+    {
+      "name": "Open",
+      "why": "The section is open: the triangle turns, and the name is bright.",
+      "state": [
+        "value.on",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Light on",
+      "why": "The light at the bottom shows that the section holds something: a mapping, or a sidechain in use.",
+      "state": [
+        "light.lit",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the strip.",
+      "state": [
+        "interaction.hover",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Pressed",
+      "why": "The pointer is down.",
+      "state": [
+        "interaction.pressed",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "value.off",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": []
+}

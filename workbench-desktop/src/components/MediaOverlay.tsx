@@ -19,15 +19,11 @@ export function MediaOverlay({ items, activeId, onSelect, onClose }: MediaOverla
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-6"
+      className="wb-backdrop fixed inset-0 z-50 flex items-center justify-center p-6"
       onMouseDown={onClose}
     >
       <div
-        className="w-[960px] max-w-[95vw] h-[720px] max-h-[92vh] rounded-xl border shadow-2xl flex flex-col overflow-hidden"
-        style={{
-          backgroundColor: "var(--wb-surface)",
-          borderColor: "var(--wb-border-focused)",
-        }}
+        className="wb-modal w-[960px] max-w-[95vw] h-[720px] max-h-[92vh] rounded-xl border flex flex-col overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div

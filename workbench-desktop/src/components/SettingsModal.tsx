@@ -23,7 +23,9 @@ import type {
   RemoteAgentDetail,
   RemoteAgentDto,
 } from "../types";
+import { WorkingSpinner } from "./Icons";
 import { daemon, isTauriEnv } from "../lib/daemon";
+import { normalizeTheme } from "../lib/theme";
 
 interface SettingsModalProps {
   open: boolean;
@@ -199,15 +201,11 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+      className="wb-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       onMouseDown={onClose}
     >
       <div
-        className="w-[820px] max-w-[95vw] h-[600px] max-h-[90vh] rounded-xl border shadow-2xl flex flex-col overflow-hidden"
-        style={{
-          backgroundColor: "var(--wb-surface)",
-          borderColor: "var(--wb-border-focused)",
-        }}
+        className="wb-modal w-[820px] max-w-[95vw] h-[600px] max-h-[90vh] rounded-xl border flex flex-col overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div
@@ -251,37 +249,73 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
 
         <div className="flex-1 overflow-y-auto p-4 min-h-0">
           {tab === "themes" && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {snapshot.available_themes.map((t) => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {snapshot.available_themes.map((raw) => {
+                const t = normalizeTheme(raw);
                 const selected = t.name === snapshot.theme.name;
                 return (
                   <button
                     key={t.name}
                     type="button"
                     onClick={() => void daemon.cmd("theme.set", { mode: t.name })}
-                    className="p-2.5 rounded-lg border text-left transition-transform hover:scale-[1.01]"
+                    className="group rounded-xl border overflow-hidden text-left transition-all hover:scale-[1.015]"
                     style={{
                       backgroundColor: t.bg,
                       borderColor: selected ? t.accent : t.border,
-                      boxShadow: selected ? `0 0 0 1px ${t.accent}` : undefined,
+                      boxShadow: selected
+                        ? `0 0 0 1px ${t.accent}, 0 8px 24px -8px rgba(0,0,0,0.5)`
+                        : undefined,
                     }}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold" style={{ color: t.fg }}>
-                        {t.name}
-                      </span>
-                      <span className="text-[10px]" style={{ color: t.fg_dim }}>
-                        {t.is_dark ? "Dark" : "Light"}
-                      </span>
+                    {/* Miniature app chrome preview */}
+                    <div
+                      className="flex h-12 border-b overflow-hidden"
+                      style={{ borderColor: t.is_dark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.08)" }}
+                    >
+                      <div
+                        className="w-10 p-1.5 flex flex-col gap-1 border-r"
+                        style={{
+                          backgroundColor: t.is_dark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.035)",
+                          borderColor: t.is_dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.07)",
+                        }}
+                      >
+                        <div className="flex gap-0.5">
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.error }} />
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.warning }} />
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.success }} />
+                        </div>
+                        <div className="h-1.5 rounded-sm w-full mt-0.5" style={{ backgroundColor: t.accent, opacity: 0.45 }} />
+                        <div className="h-1 rounded-sm w-4/5" style={{ backgroundColor: t.fg_dim, opacity: 0.35 }} />
+                        <div className="h-1 rounded-sm w-3/5" style={{ backgroundColor: t.fg_dim, opacity: 0.25 }} />
+                      </div>
+                      <div className="flex-1 p-2 flex flex-col justify-center gap-1">
+                        <div className="flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.success }} />
+                          <div className="h-1.5 rounded-sm w-12" style={{ backgroundColor: t.fg, opacity: 0.8 }} />
+                        </div>
+                        <div className="h-1 rounded-sm w-20" style={{ backgroundColor: t.fg_dim, opacity: 0.45 }} />
+                        <div className="h-1 rounded-sm w-14" style={{ backgroundColor: t.special, opacity: 0.7 }} />
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 mt-2">
-                      {[t.accent, t.success, t.warning, t.error, t.special].map((hex, i) => (
-                        <span
-                          key={i}
-                          className="w-3.5 h-3.5 rounded-full"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
+
+                    <div className="px-3 py-2 flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-semibold" style={{ color: t.fg }}>
+                          {t.name}
+                        </div>
+                        <div className="text-[10px]" style={{ color: t.fg_dim }}>
+                          {t.is_dark ? "Dark" : "Light"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[t.accent, t.success, t.warning, t.error, t.special].map((hex, i) => (
+                          <span
+                            key={i}
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </button>
                 );
@@ -581,8 +615,8 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
                       const dot =
                         ra.status === "blocked"
                           ? "var(--wb-warning)"
-                          : ra.status === "working"
-                            ? "var(--wb-success)"
+                          : ra.status === "idle"
+                            ? "rgba(74, 222, 128, 0.65)"
                             : "var(--wb-fg-faint)";
                       return (
                         <button
@@ -599,10 +633,14 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
                           }}
                         >
                           <div className="flex items-center gap-1.5 font-medium truncate">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: dot }}
-                            />
+                            {ra.status === "working" ? (
+                              <WorkingSpinner size={11} title="Working..." />
+                            ) : (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: dot }}
+                              />
+                            )}
                             <span className="truncate">{ra.alias || ra.provider}</span>
                           </div>
                           <div

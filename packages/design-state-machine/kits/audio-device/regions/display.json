@@ -1,0 +1,9 @@
+{
+  "description": "The motion setting the user chose. Full: all motion. Reduced: no trails and no camera or depth motion. Static: state changes only, no decorative transitions.",
+  "initial": "full",
+  "states": {
+    "full":    { "on": { "MOTION_REDUCED": "reduced", "MOTION_STATIC": "static" } },
+    "reduced": { "on": { "MOTION_FULL": "full", "MOTION_STATIC": "static" } },
+    "static":  { "on": { "MOTION_FULL": "full", "MOTION_REDUCED": "reduced" }, "tags": ["still"] }
+  }
+}

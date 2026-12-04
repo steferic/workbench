@@ -1,0 +1,20 @@
+{
+  "schema": "dsm-sections-v1",
+  "description": "Every control belongs to one section role. A role has a fixed place in the reading order and a default placement. `listens` names the regions whose states change how the section looks.",
+  "order": ["display", "source", "process", "shape", "modulate", "output", "actions"],
+  "roles": {
+    "display":  { "use": "The signature view: what the device does, drawn from engine data", "placement": "primary", "listens": ["lifecycle", "host", "transport", "signal", "hold", "display", "visibility"] },
+    "source":   { "use": "What comes in: input, pitch range, sample, chart", "placement": "primary", "listens": ["signal"] },
+    "process":  { "use": "The core musical controls", "placement": "primary", "listens": ["transport", "hold"] },
+    "shape":    { "use": "Envelope, character, randomness", "placement": "panel", "listens": [] },
+    "modulate": { "use": "Map slots and their depth", "placement": "panel", "listens": ["slots"] },
+    "output":   { "use": "Level, mix, MIDI out, routing", "placement": "primary", "listens": ["host", "signal"] },
+    "actions":  { "use": "One-shot and mode actions: Run, Hold (Freeze, Latch), Random, Panic", "placement": "primary", "listens": ["transport", "hold"] }
+  },
+  "rules": [
+    "An action sits next to the section it acts on.",
+    "A closed panel leaves a one-line summary in the primary view.",
+    "The primary view never depends on a panel to be usable.",
+    "Panels open to the right of the primary view, in the order above."
+  ]
+}

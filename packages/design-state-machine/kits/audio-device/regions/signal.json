@@ -1,0 +1,21 @@
+{
+  "description": "What the device receives or produces now: notes for a MIDI device, level for an audio device. Clip is independent of level.",
+  "type": "parallel",
+  "states": {
+    "level": {
+      "initial": "silent",
+      "states": {
+        "silent":    { "on": { "SIGNAL_ON": "active" } },
+        "active":    { "on": { "SIGNAL_RELEASE": "releasing", "SIGNAL_OFF": "silent" } },
+        "releasing": { "on": { "SIGNAL_ON": "active", "SIGNAL_OFF": "silent" } }
+      }
+    },
+    "clip": {
+      "initial": "clear",
+      "states": {
+        "clear":    { "on": { "CLIP": "clipping" } },
+        "clipping": { "on": { "CLIP_CLEAR": "clear" }, "tags": ["alert"] }
+      }
+    }
+  }
+}

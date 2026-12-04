@@ -1,0 +1,343 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/seq.py",
+  "name": "path-row",
+  "description": "One mapping path of LFO-Cluster: the number of the path (in the colour of its state), the Map chip, a floor and a ceiling (min and max, in percent of the target range), and a clear button. The floor, the ceiling and the clear button work only when the path is mapped. Its states are the kit's slot region: unmapped, mapped, unavailable (the target is missing) and learning.",
+  "machine": {
+    "id": "path-row",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "mapping": {
+        "initial": "stable",
+        "states": {
+          "stable": {
+            "initial": "unmapped",
+            "on": {
+              "MAP": "learning",
+              "CLEAR": ".unmapped",
+              "RESTORE": ".mapped",
+              "RESTORE_MISSING": ".unavailable"
+            },
+            "states": {
+              "unmapped": {},
+              "mapped": {
+                "on": {
+                  "TARGET_REMOVED": "unavailable"
+                }
+              },
+              "unavailable": {
+                "on": {
+                  "TARGET_RESTORED": "mapped"
+                },
+                "tags": [
+                  "alert"
+                ]
+              },
+              "last": {
+                "type": "history"
+              }
+            }
+          },
+          "learning": {
+            "tags": [
+              "waiting"
+            ],
+            "on": {
+              "SELECT": "stable.mapped",
+              "CANCEL": "stable.last",
+              "CLEAR": "stable.unmapped",
+              "MAP": "stable.last"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 130,
+    "h": 15
+  },
+  "slots": {
+    "num": "1"
+  },
+  "parts": {
+    "numtext": {
+      "kind": "text",
+      "slot": "num",
+      "rect": [
+        0,
+        3,
+        8,
+        9
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9
+    },
+    "map": {
+      "kind": "child",
+      "component": "chip-map",
+      "at": [
+        10,
+        0
+      ],
+      "bind": [
+        {
+          "when": [
+            "mapping.learning"
+          ],
+          "send": "MAP",
+          "otherwise": "CANCEL"
+        },
+        {
+          "when": [
+            "mapping.stable.mapped"
+          ],
+          "send": "RESTORE"
+        },
+        {
+          "when": [
+            "mapping.stable.unavailable"
+          ],
+          "send": "RESTORE_MISSING"
+        },
+        {
+          "when": [
+            "mapping.stable.unmapped"
+          ],
+          "send": "CLEAR"
+        },
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "min": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        51,
+        0
+      ],
+      "size": [
+        30,
+        15
+      ],
+      "slots": {
+        "value": "0%"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "availability.disabled",
+            "mapping.stable.unmapped",
+            "mapping.learning"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "max": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        82,
+        0
+      ],
+      "size": [
+        30,
+        15
+      ],
+      "slots": {
+        "value": "100%"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "availability.disabled",
+            "mapping.stable.unmapped",
+            "mapping.learning"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "clear": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        115,
+        0
+      ],
+      "size": [
+        15,
+        15
+      ],
+      "slots": {
+        "label": "×"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "availability.disabled",
+            "mapping.stable.unmapped",
+            "mapping.learning"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "numtext",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "mapping.stable.mapped",
+      "part": "numtext",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "when": "mapping.learning",
+      "part": "numtext",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "when": "mapping.stable.unavailable",
+      "part": "numtext",
+      "set": {
+        "text": "state.alert"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "numtext",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "numtext",
+      "token": "hover"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Unmapped",
+      "why": "The Map chip says Map; min, max and clear are off.",
+      "state": [
+        "mapping.stable.unmapped",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Waiting for a parameter",
+      "why": "The number and the chip breathe.",
+      "state": [
+        "mapping.learning"
+      ]
+    },
+    {
+      "name": "Mapped",
+      "why": "The chip names the target; min, max and clear work.",
+      "state": [
+        "mapping.stable.mapped"
+      ]
+    },
+    {
+      "name": "Target missing",
+      "why": "The number and the name are red: the target was deleted.",
+      "state": [
+        "mapping.stable.unavailable"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "mapping.stable",
+      "why": "There is no wait to cancel."
+    },
+    {
+      "event": "RESTORE",
+      "when": "mapping.learning",
+      "why": "A restore does not interrupt a wait for a parameter."
+    },
+    {
+      "event": "RESTORE_MISSING",
+      "when": "mapping.learning",
+      "why": "A restore does not interrupt a wait for a parameter."
+    },
+    {
+      "event": "SELECT",
+      "when": "mapping.stable",
+      "why": "There is no wait to end. SELECT ends a wait for a parameter."
+    },
+    {
+      "event": "TARGET_REMOVED",
+      "when": "mapping.stable.unmapped",
+      "why": "Only a mapped slot can lose its target."
+    },
+    {
+      "event": "TARGET_REMOVED",
+      "when": "mapping.learning",
+      "why": "Only a mapped slot can lose its target."
+    },
+    {
+      "event": "TARGET_RESTORED",
+      "when": "mapping.stable.unmapped",
+      "why": "Only a slot with a missing target can get it back."
+    },
+    {
+      "event": "TARGET_RESTORED",
+      "when": "mapping.learning",
+      "why": "Only a slot with a missing target can get it back."
+    }
+  ],
+  "still": []
+}

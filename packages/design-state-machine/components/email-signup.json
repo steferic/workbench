@@ -1,0 +1,1306 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "email-signup",
+  "theme": "light",
+  "description": "An email signup form. The host tells the machine what the address is (INPUT_EMPTY, INPUT_INVALID, INPUT_VALID) and what the server said (SUBMIT_OK, SUBMIT_FAIL). The form shows an error only after the user has left the field or tried to send. While the server works, the button becomes a circle with an arc that turns; when it is done, the form leaves and a tick draws.",
+  "machine": {
+    "id": "email-signup",
+    "type": "parallel",
+    "states": {
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "SUBMIT": {
+                "target": "blurred",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "input.valid"
+                    ],
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              },
+              "KEY_SUBMIT": {
+                "target": "blurred",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "input.valid"
+                    ],
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "input": {
+        "initial": "empty",
+        "states": {
+          "empty": {
+            "on": {
+              "INPUT_INVALID": {
+                "target": "invalid",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              },
+              "INPUT_VALID": {
+                "target": "valid",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "invalid": {
+            "on": {
+              "INPUT_EMPTY": {
+                "target": "empty",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              },
+              "INPUT_VALID": {
+                "target": "valid",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              },
+              "RESET": {
+                "target": "empty",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "valid": {
+            "on": {
+              "INPUT_EMPTY": {
+                "target": "empty",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              },
+              "INPUT_INVALID": {
+                "target": "invalid",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              },
+              "RESET": {
+                "target": "empty",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "touched": {
+        "initial": "no",
+        "states": {
+          "no": {
+            "on": {
+              "BLUR": "yes",
+              "SUBMIT": "yes",
+              "KEY_SUBMIT": {
+                "target": "yes",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "focus.focused"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "yes": {
+            "on": {
+              "RESET": {
+                "target": "no",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "submission": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "SUBMIT": [
+                {
+                  "target": "submitting",
+                  "guard": {
+                    "type": "in",
+                    "params": {
+                      "state": [
+                        "input.valid"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "target": "rejected"
+                }
+              ],
+              "KEY_SUBMIT": [
+                {
+                  "target": "submitting",
+                  "guard": {
+                    "type": "in",
+                    "params": {
+                      "state": [
+                        "focus.focused",
+                        "input.valid"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "target": "rejected",
+                  "guard": {
+                    "type": "in",
+                    "params": {
+                      "state": [
+                        "focus.focused"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "rejected": {
+            "on": {
+              "SUBMIT": [
+                {
+                  "target": "submitting",
+                  "guard": {
+                    "type": "in",
+                    "params": {
+                      "state": [
+                        "input.valid"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "target": "rejected",
+                  "reenter": true
+                }
+              ],
+              "KEY_SUBMIT": [
+                {
+                  "target": "submitting",
+                  "guard": {
+                    "type": "in",
+                    "params": {
+                      "state": [
+                        "focus.focused",
+                        "input.valid"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "target": "rejected",
+                  "reenter": true,
+                  "guard": {
+                    "type": "in",
+                    "params": {
+                      "state": [
+                        "focus.focused"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "INPUT_EMPTY": "idle",
+              "INPUT_INVALID": "idle",
+              "INPUT_VALID": "idle"
+            }
+          },
+          "submitting": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "SUBMIT_OK": "success",
+              "SUBMIT_FAIL": "failed"
+            }
+          },
+          "success": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "RESET": "idle"
+            }
+          },
+          "failed": {
+            "on": {
+              "SUBMIT": {
+                "target": "submitting",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "input.valid"
+                    ]
+                  }
+                }
+              },
+              "KEY_SUBMIT": {
+                "target": "submitting",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "focus.focused",
+                      "input.valid"
+                    ]
+                  }
+                }
+              },
+              "INPUT_EMPTY": "idle",
+              "INPUT_INVALID": "idle",
+              "INPUT_VALID": "idle"
+            }
+          }
+        }
+      },
+      "button": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": {
+                "target": "pressed",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "not": [
+                      "submission.submitting",
+                      "submission.success"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 380,
+    "h": 262
+  },
+  "slots": {
+    "title": "Stay in the loop",
+    "titleDone": "You're on the list",
+    "subtitle": "One short email a month. No spam, ever.",
+    "subtitleDone": "Check your inbox to confirm.",
+    "value": "ana@example.com",
+    "placeholder": "you@example.com",
+    "msgEmpty": "Enter your email address.",
+    "msgInvalid": "That doesn't look like an email address.",
+    "msgFailed": "We couldn't reach the server. Try again.",
+    "label": "Subscribe",
+    "labelRetry": "Try again"
+  },
+  "parts": {
+    "card": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        380,
+        262
+      ],
+      "radius": "panel"
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        28,
+        26,
+        324,
+        30
+      ],
+      "align": "left",
+      "type": "title",
+      "size": 22,
+      "on": "card"
+    },
+    "subtitle": {
+      "kind": "text",
+      "slot": "subtitle",
+      "rect": [
+        28,
+        58,
+        324,
+        22
+      ],
+      "align": "left",
+      "type": "label",
+      "size": 14,
+      "on": "card"
+    },
+    "field": {
+      "kind": "box",
+      "rect": [
+        28,
+        104,
+        324,
+        46
+      ],
+      "radius": "control",
+      "boundary": true
+    },
+    "value": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        44,
+        104,
+        260,
+        46
+      ],
+      "align": "left",
+      "type": "value",
+      "size": 15,
+      "on": "field"
+    },
+    "tick": {
+      "kind": "path",
+      "points": [
+        [
+          316,
+          128
+        ],
+        [
+          322,
+          134
+        ],
+        [
+          333,
+          121
+        ]
+      ]
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "field",
+      "outset": 3
+    },
+    "message": {
+      "kind": "text",
+      "slot": "msgInvalid",
+      "rect": [
+        28,
+        158,
+        324,
+        18
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 12,
+      "on": "card"
+    },
+    "button": {
+      "kind": "box",
+      "rect": [
+        28,
+        190,
+        324,
+        46
+      ],
+      "radius": "control"
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        28,
+        190,
+        324,
+        46
+      ],
+      "align": "center",
+      "type": "label",
+      "size": 15,
+      "on": "button"
+    },
+    "wait": {
+      "kind": "arc",
+      "center": [
+        190,
+        213
+      ],
+      "r": 10,
+      "sweep": 0.28,
+      "spin": "spin"
+    },
+    "check": {
+      "kind": "path",
+      "points": [
+        [
+          179,
+          214
+        ],
+        [
+          187,
+          222
+        ],
+        [
+          202,
+          205
+        ]
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "card",
+      "set": {
+        "fill": "surface.device",
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "subtitle",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "field",
+      "set": {
+        "fill": "surface.display",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "part": "value",
+      "set": {
+        "text": "text.display"
+      }
+    },
+    {
+      "part": "tick",
+      "set": {
+        "stroke": "signal.secondary",
+        "width": 2.5,
+        "reveal": 0
+      }
+    },
+    {
+      "part": "message",
+      "set": {
+        "text": "state.alert",
+        "hidden": true,
+        "dy": 6
+      }
+    },
+    {
+      "part": "button",
+      "set": {
+        "fill": "state.on"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "surface.device"
+      }
+    },
+    {
+      "part": "wait",
+      "set": {
+        "stroke": "surface.device",
+        "width": 2.5,
+        "hidden": true
+      }
+    },
+    {
+      "part": "check",
+      "set": {
+        "stroke": "surface.device",
+        "width": 3,
+        "reveal": 0
+      }
+    },
+    {
+      "when": "input.empty",
+      "part": "value",
+      "set": {
+        "slot": "placeholder",
+        "text": "text.display-label"
+      }
+    },
+    {
+      "when": "input.valid",
+      "part": "tick",
+      "set": {
+        "reveal": 1
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "field",
+      "set": {
+        "stroke": "text.surface"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": [
+        "touched.yes",
+        "input.invalid"
+      ],
+      "part": "field",
+      "set": {
+        "stroke": "state.alert"
+      }
+    },
+    {
+      "when": [
+        "touched.yes",
+        "input.invalid"
+      ],
+      "part": "message",
+      "set": {
+        "slot": "msgInvalid",
+        "hidden": false,
+        "dy": 0
+      }
+    },
+    {
+      "when": [
+        "touched.yes",
+        "input.empty"
+      ],
+      "part": "field",
+      "set": {
+        "stroke": "state.alert"
+      }
+    },
+    {
+      "when": [
+        "touched.yes",
+        "input.empty"
+      ],
+      "part": "message",
+      "set": {
+        "slot": "msgEmpty",
+        "hidden": false,
+        "dy": 0
+      }
+    },
+    {
+      "when": "submission.rejected",
+      "part": "ring",
+      "set": {
+        "stroke": "state.alert",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "button.hover",
+      "part": "button",
+      "set": {
+        "fill": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "button.pressed",
+      "part": "button",
+      "set": {
+        "fill": "text.surface",
+        "rect": [
+          30,
+          192,
+          320,
+          42
+        ]
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "button",
+      "set": {
+        "fill": "state.on",
+        "rect": [
+          167,
+          190,
+          46,
+          46
+        ],
+        "radius": 23
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "label",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "wait",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "field",
+      "set": {
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "value",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "message",
+      "set": {
+        "hidden": true,
+        "dy": 6
+      }
+    },
+    {
+      "when": "submission.submitting",
+      "part": "ring",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.failed",
+      "part": "label",
+      "set": {
+        "slot": "labelRetry"
+      }
+    },
+    {
+      "when": "submission.failed",
+      "part": "message",
+      "set": {
+        "slot": "msgFailed",
+        "hidden": false,
+        "dy": 0
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "card",
+      "set": {
+        "rect": [
+          0,
+          42,
+          380,
+          178
+        ]
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "title",
+      "set": {
+        "slot": "titleDone",
+        "dy": 42
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "subtitle",
+      "set": {
+        "slot": "subtitleDone",
+        "dy": 42
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "field",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "value",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "tick",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "ring",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "message",
+      "set": {
+        "hidden": true,
+        "dy": 6
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "button",
+      "set": {
+        "fill": "signal.secondary",
+        "rect": [
+          167,
+          190,
+          46,
+          46
+        ],
+        "radius": 23,
+        "dy": -40
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "label",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "submission.success",
+      "part": "check",
+      "set": {
+        "reveal": 1,
+        "dy": -40
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "card",
+      "token": "spring-morph"
+    },
+    {
+      "part": "title",
+      "token": "swap"
+    },
+    {
+      "part": "subtitle",
+      "token": "swap"
+    },
+    {
+      "part": "field",
+      "token": "hover"
+    },
+    {
+      "part": "value",
+      "token": "swap"
+    },
+    {
+      "part": "tick",
+      "token": "draw"
+    },
+    {
+      "part": "message",
+      "token": "spring-panel"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "part": "button",
+      "token": "spring-morph"
+    },
+    {
+      "part": "label",
+      "token": "swap"
+    },
+    {
+      "part": "wait",
+      "token": "hover"
+    },
+    {
+      "part": "check",
+      "token": "draw-late"
+    },
+    {
+      "to": "button.pressed",
+      "part": "button",
+      "token": "spring-settle"
+    },
+    {
+      "from": "button.pressed",
+      "part": "button",
+      "token": "spring-pop"
+    },
+    {
+      "to": "submission.rejected",
+      "token": "shake"
+    }
+  ],
+  "intents": [
+    {
+      "name": "submit",
+      "pointer": [
+        "SUBMIT"
+      ],
+      "keyboard": [
+        "KEY_SUBMIT"
+      ]
+    },
+    {
+      "name": "focus",
+      "pointer": [
+        "FOCUS"
+      ],
+      "keyboard": [
+        "FOCUS"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_SUBMIT"
+    },
+    {
+      "key": "Tab",
+      "event": "FOCUS"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Empty",
+      "why": "The first look: a placeholder and a button.",
+      "state": [
+        "focus.blurred",
+        "input.empty",
+        "touched.no",
+        "submission.idle",
+        "button.rest"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The user clicked into the field. The ring must show.",
+      "state": [
+        "focus.focused",
+        "input.empty",
+        "touched.no"
+      ]
+    },
+    {
+      "name": "Typing",
+      "why": "The address is not valid yet, but no error shows while the user types.",
+      "state": [
+        "focus.focused",
+        "input.invalid",
+        "touched.no",
+        "submission.idle"
+      ]
+    },
+    {
+      "name": "Valid",
+      "why": "A tick draws in the field.",
+      "state": [
+        "focus.focused",
+        "input.valid",
+        "touched.no",
+        "submission.idle"
+      ]
+    },
+    {
+      "name": "Hover on the button",
+      "why": "The pointer is over the button.",
+      "state": [
+        "button.hover",
+        "input.valid",
+        "submission.idle"
+      ]
+    },
+    {
+      "name": "Empty, left",
+      "why": "The user left the field with nothing in it.",
+      "state": [
+        "touched.yes",
+        "input.empty",
+        "focus.blurred",
+        "submission.idle"
+      ]
+    },
+    {
+      "name": "Invalid, left",
+      "why": "The user left the field with a wrong address.",
+      "state": [
+        "touched.yes",
+        "input.invalid",
+        "focus.blurred",
+        "submission.idle"
+      ]
+    },
+    {
+      "name": "Rejected",
+      "why": "The user pressed Subscribe with a wrong address. The card shakes.",
+      "state": [
+        "submission.rejected",
+        "input.invalid"
+      ]
+    },
+    {
+      "name": "Sending",
+      "why": "The button becomes a circle with an arc that turns.",
+      "state": [
+        "submission.submitting"
+      ]
+    },
+    {
+      "name": "Subscribed",
+      "why": "The form leaves and a tick draws.",
+      "state": [
+        "submission.success"
+      ]
+    },
+    {
+      "name": "Failed",
+      "why": "The server did not answer. The button offers another try.",
+      "state": [
+        "submission.failed"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "submission.failed",
+        "touched.no"
+      ],
+      "why": "SUBMIT and KEY_SUBMIT set touched to yes in the same step that they leave idle, so a send or a rejection always follows a touch."
+    },
+    {
+      "never": [
+        "submission.rejected",
+        "touched.no"
+      ],
+      "why": "SUBMIT and KEY_SUBMIT set touched to yes in the same step that they leave idle, so a send or a rejection always follows a touch."
+    },
+    {
+      "never": [
+        "submission.submitting",
+        "touched.no"
+      ],
+      "why": "SUBMIT and KEY_SUBMIT set touched to yes in the same step that they leave idle, so a send or a rejection always follows a touch."
+    },
+    {
+      "never": [
+        "submission.success",
+        "touched.no"
+      ],
+      "why": "SUBMIT and KEY_SUBMIT set touched to yes in the same step that they leave idle, so a send or a rejection always follows a touch."
+    },
+    {
+      "never": [
+        "input.empty",
+        "submission.failed"
+      ],
+      "why": "A send needs a valid address: SUBMIT is guarded on input.valid, INPUT_ events are blocked while the form sends or shows the result, and a failed send returns to idle when the address changes."
+    },
+    {
+      "never": [
+        "input.invalid",
+        "submission.failed"
+      ],
+      "why": "A send needs a valid address: SUBMIT is guarded on input.valid, INPUT_ events are blocked while the form sends or shows the result, and a failed send returns to idle when the address changes."
+    },
+    {
+      "never": [
+        "input.empty",
+        "submission.submitting"
+      ],
+      "why": "A send needs a valid address: SUBMIT is guarded on input.valid, INPUT_ events are blocked while the form sends or shows the result, and a failed send returns to idle when the address changes."
+    },
+    {
+      "never": [
+        "input.invalid",
+        "submission.submitting"
+      ],
+      "why": "A send needs a valid address: SUBMIT is guarded on input.valid, INPUT_ events are blocked while the form sends or shows the result, and a failed send returns to idle when the address changes."
+    },
+    {
+      "never": [
+        "input.empty",
+        "submission.success"
+      ],
+      "why": "A send needs a valid address: SUBMIT is guarded on input.valid, INPUT_ events are blocked while the form sends or shows the result, and a failed send returns to idle when the address changes."
+    },
+    {
+      "never": [
+        "input.invalid",
+        "submission.success"
+      ],
+      "why": "A send needs a valid address: SUBMIT is guarded on input.valid, INPUT_ events are blocked while the form sends or shows the result, and a failed send returns to idle when the address changes."
+    },
+    {
+      "never": [
+        "focus.focused",
+        "submission.submitting"
+      ],
+      "why": "Sending starts by moving focus out of the field: SUBMIT and KEY_SUBMIT blur it, and FOCUS is blocked while the form sends or shows the result."
+    },
+    {
+      "never": [
+        "focus.focused",
+        "submission.success"
+      ],
+      "why": "Sending starts by moving focus out of the field: SUBMIT and KEY_SUBMIT blur it, and FOCUS is blocked while the form sends or shows the result."
+    },
+    {
+      "never": [
+        "input.valid",
+        "submission.rejected"
+      ],
+      "why": "A rejection needs a wrong address, and INPUT_VALID returns the form to idle."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "INPUT_VALID",
+      "when": "submission.submitting",
+      "why": "The form is closed to this while it sends or shows the result."
+    },
+    {
+      "event": "INPUT_VALID",
+      "when": "submission.success",
+      "why": "The form is closed to this while it sends or shows the result."
+    },
+    {
+      "event": "KEY_SUBMIT",
+      "when": "focus.blurred",
+      "why": "A key acts only on the field that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "button.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "submission.submitting",
+      "why": "The button is disabled while the form sends or shows the result."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "submission.success",
+      "why": "The button is disabled while the form sends or shows the result."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "button.pressed",
+      "why": "The pointer is already over the button."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "submission.submitting",
+      "why": "The button is disabled while the form sends or shows the result."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "submission.success",
+      "why": "The button is disabled while the form sends or shows the result."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "button.rest",
+      "why": "A release without a press does nothing."
+    },
+    {
+      "event": "SUBMIT",
+      "when": "submission.submitting",
+      "why": "The form is already sending or done."
+    },
+    {
+      "event": "SUBMIT",
+      "when": "submission.success",
+      "why": "The form is already sending or done."
+    },
+    {
+      "event": "SUBMIT_FAIL",
+      "when": "submission.idle",
+      "why": "A result arrives only while the server works."
+    },
+    {
+      "event": "SUBMIT_FAIL",
+      "when": "submission.rejected",
+      "why": "A result arrives only while the server works."
+    },
+    {
+      "event": "SUBMIT_FAIL",
+      "when": "submission.success",
+      "why": "A result arrives only while the server works."
+    },
+    {
+      "event": "SUBMIT_OK",
+      "when": "submission.idle",
+      "why": "A result arrives only while the server works."
+    },
+    {
+      "event": "SUBMIT_OK",
+      "when": "submission.rejected",
+      "why": "A result arrives only while the server works."
+    },
+    {
+      "event": "SUBMIT_OK",
+      "when": "submission.failed",
+      "why": "A result arrives only while the server works."
+    }
+  ],
+  "still": []
+}

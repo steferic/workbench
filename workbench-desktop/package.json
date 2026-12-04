@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "design:canvas": "node ../packages/design-state-machine/adapters/canvas/server.js --project .. --port 4191",
+    "design:mcp": "node ../packages/design-state-machine/adapters/design/mcp.js --url http://127.0.0.1:4191",
+    "dsm": "node ../packages/design-state-machine/tools/dsm.js --project ..",
+    "dsm:check": "node ../packages/design-state-machine/tools/check.js --project .. --brief"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

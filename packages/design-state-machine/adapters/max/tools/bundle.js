@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// Build dist/dsm.max.js: one classic script for Max's v8 and v8ui.
+//
+// Max cannot read JSON files beside a script at load time without extra
+// patching, so the bundle writes every token, component and kit region into
+// the script as data. A consumer copies the file into its own build (pinned by
+// the version line in the header) and prepends it to the scripts that use it.
+//
+//   node adapters/max/tools/bundle.js [--out path] [--components name,name]
+//
+// --components keeps only the named components and the children they contain,
+// at any depth. A consumer that draws few components does not carry the rest.
+const fs = require('node:fs');
+const path = require('node:path');
+const { execSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..', '..', '..');
+const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const json = p => JSON.parse(read(p));
+
+function version() {
+    const pkg = json('package.json').version;
+    let sha = 'unknown';
+    try { sha = execSync('git rev-parse --short HEAD', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { /* not a checkout */ }
+    let dirty = '';
+    try { dirty = execSync('git status --porcelain', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() ? '+dirty' : ''; } catch (e) { /* not a checkout */ }
+    return `${pkg} (${sha}${dirty})`;
+}
+
+// The names, and every component that they contain as a child part.
+function closure(all, roots) {
+    const keep = {}, todo = roots.slice();
+    while (todo.length) {
+        const n = todo.pop();
+        if (keep[n]) { continue; }
+        if (!all[n]) { throw new Error(`unknown component ${n}`); }
+        keep[n] = all[n];
+        for (const p of Object.values(all[n].parts || {})) { if (p.kind === 'child') { todo.push(p.component, ...Object.values(p.content || {})); } }
+    }
+    return Object.keys(all).filter(n => keep[n]).reduce((o, n) => (o[n] = all[n], o), {});
+}
+
+function build(only, overrides = {}) {
+    const regionsDir = path.join(ROOT, 'kits/audio-device/regions');
+    const regions = {};
+    for (const f of fs.readdirSync(regionsDir).filter(f => f.endsWith('.json')).sort()) {
+        regions[f.replace(/\.json$/, '')] = json(`kits/audio-device/regions/${f}`);
+    }
+    // The DSM's components and kits, and those of the project (overrides.project, or DSM_PROJECT: tools/sources.js).
+    const Sources = require('../../../tools/sources.js'), project = overrides.project === undefined ? Sources.current() : overrides.project, lists = Sources.lists(project);
+    let components = {};
+    for (const f of lists.components) { components[path.basename(f, '.json')] = JSON.parse(fs.readFileSync(f, 'utf8')); }
+    components = overrides.components || components;
+    if (only) { components = closure(components, only); }
+    const data = [
+        'var DSM = (typeof DSM === \'object\' && DSM) ? DSM : {};',
+        `DSM.version = ${JSON.stringify(version())};`,
+        `DSM.tokens = ${JSON.stringify(overrides.tokens || (({ roles, styles, scale, motion }) => ({ roles, styles, scale, motion }))(require('../../../tokens/vocabulary.js').load()))};`,
+        `DSM.components = ${JSON.stringify(components)};`,
+        `DSM.visualPatternData = ${JSON.stringify(overrides.visualPatterns || {})};`,
+        `DSM.audioDevice = { regionData: ${JSON.stringify(regions)}, sections: ${JSON.stringify(json('kits/audio-device/sections.json'))} };`,
+        `DSM.max = { roles: ${JSON.stringify(overrides.maxRoles || json('adapters/max/roles.json'))} };`
+    ].join('\n');
+    // In the bundle there is no `module` and no `require`: strip the CommonJS
+    // tail so a host that has `require` does not try to load sibling files.
+    const src = f => fs.readFileSync(path.isAbsolute(f) ? f : path.join(ROOT, f), 'utf8').replace(/\nif \(typeof module === 'object'[^\n]*\n?/, '\n')
+        .replace(/\(typeof require === 'function' \? require\([^)]*\) : \{\}\)/g, '{}');
+    const rel = f => path.relative(ROOT, f);
+    // The engine, the shared kits, every device kit (the DSM's, then the project's), the generative kit, the Max
+    // runtime and every Max host (the DSM's, then the project's).
+    const parts = ['core/machine.js', 'core/motion.js', 'core/contrast.js', 'core/layout.js', 'core/component.js', 'core/instance.js', 'core/geometry.js', 'core/draw.js',
+        ...lists.sharedKits.map(rel), ...lists.maxKits,
+        'kits/generative/geometry.js', 'kits/generative/operations.js', 'kits/generative/flow.js', 'kits/generative/player.js', 'kits/generative/motion.js',
+        'adapters/max/runtime.js', 'adapters/web/animator.js', 'adapters/max/device.js', ...lists.maxHosts];
+    const label = f => path.isAbsolute(f) ? (f.startsWith(ROOT + path.sep) ? rel(f) : (project ? 'project/' + path.relative(project.root, f) : f)) : f;
+    const header = `// design-state-machine ${version()} - generated by adapters/max/tools/bundle.js. Do not edit.\n`;
+    // Data first so compose.js finds regionData and never reaches for require.
+    // pmndrs/math first: it defines the global PMATH, which the core reads as DSM.pm.
+    const pm = read('vendor/pmath.js').replace(/if \(typeof module === 'object'[^\n]*\n?/, '');
+    return header + pm + '\n' + data + '\nDSM.pm = PMATH;\n' + [...parts, 'kits/visual-patterns/engine.js'].map(p => `// ---- ${label(p)}\n${src(p)}`).join('\n');
+}
+
+if (require.main === module) {
+    const i = process.argv.indexOf('--out');
+    const out = i > 0 ? path.resolve(process.argv[i + 1]) : path.join(ROOT, 'dist/dsm.max.js');
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const c = process.argv.indexOf('--components');
+    fs.writeFileSync(out, build(c > 0 ? process.argv[c + 1].split(',').filter(Boolean) : undefined));
+    console.log(`wrote ${path.relative(process.cwd(), out)}`);
+}
+
+module.exports = { build, version, closure };

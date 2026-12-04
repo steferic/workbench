@@ -1,0 +1,205 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "character-replacement",
+  "category": "page",
+  "size": {
+    "w": 1440,
+    "h": 3623
+  },
+  "surround": "surface.device",
+  "machine": {
+    "id": "character-replacement",
+    "initial": "ready",
+    "states": {
+      "ready": {}
+    }
+  },
+  "slots": {
+    "kicker": "02 / LIVE APP WALKTHROUGH · 20 OCT 2026",
+    "title": "Same football action. A different character.",
+    "intro": "Recast provides the video + character-image route. Genjutsu adds separate Objects swap and Motion transfer modes. These are real UI screenshots;\nexample footage inside the app belongs to Higgsfield’s demo/community gallery. No new output was generated.",
+    "sources": "Observed routes: higgsfield.ai/apps/recast · higgsfield.ai/ai/video?model=genjutsu · higgsfield.ai/apps/transitions. Pairwise transitions do not establish a timeline for assembling a 30–90s\nfilm."
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        1440,
+        3623
+      ],
+      "radius": "none",
+      "boundary": true
+    },
+    "kicker": {
+      "kind": "text",
+      "slot": "kicker",
+      "rect": [
+        56,
+        56,
+        1328,
+        24
+      ],
+      "type": "kicker",
+      "on": "body",
+      "font": "Arial Black, Arial, sans-serif"
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        56,
+        98,
+        1328,
+        67
+      ],
+      "type": "document",
+      "on": "body",
+      "font": "Arial Black, Arial, sans-serif"
+    },
+    "intro": {
+      "kind": "text",
+      "slot": "intro",
+      "rect": [
+        56,
+        185,
+        1328,
+        58
+      ],
+      "type": "body",
+      "on": "body"
+    },
+    "step-1": {
+      "kind": "child",
+      "component": "character-replacement-step-1",
+      "at": [
+        56,
+        287
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-2": {
+      "kind": "child",
+      "component": "character-replacement-step-2",
+      "at": [
+        56,
+        877
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-3": {
+      "kind": "child",
+      "component": "character-replacement-step-3",
+      "at": [
+        56,
+        1467
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-4": {
+      "kind": "child",
+      "component": "character-replacement-step-4",
+      "at": [
+        56,
+        2057
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "finishing": {
+      "kind": "child",
+      "component": "character-replacement-finishing",
+      "at": [
+        56,
+        2647
+      ],
+      "size": [
+        1328,
+        243
+      ]
+    },
+    "step-6": {
+      "kind": "child",
+      "component": "character-replacement-step-6",
+      "at": [
+        56,
+        2930
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "sources": {
+      "kind": "text",
+      "slot": "sources",
+      "rect": [
+        56,
+        3520,
+        1328,
+        47
+      ],
+      "type": "note",
+      "on": "body"
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.device"
+      }
+    },
+    {
+      "part": "kicker",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "intro",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "sources",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    }
+  ],
+  "motion": [],
+  "stories": [
+    {
+      "name": "Default",
+      "state": [
+        "ready"
+      ],
+      "why": "The composition shows its content."
+    }
+  ],
+  "ignore": [],
+  "invariants": [],
+  "still": [],
+  "theme": "editorial",
+  "description": "Recast provides the video + character-image route. Genjutsu adds separate Objects swap and Motion transfer modes. These are real UI screenshots; example footage inside the app belongs to Higgsfield’s demo/community gallery. No new output was generated."
+}

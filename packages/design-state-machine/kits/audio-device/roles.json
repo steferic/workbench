@@ -1,0 +1,146 @@
+{
+  "schema": "dsm-roles-v1",
+  "description": "The roles of the audio-device kit: a display field (LCD) with its lines and text, the signals that it draws, and the states of audio material. tokens/vocabulary.js adds them to the base roles. A project that does not draw audio devices can leave the kit out.",
+  "roles": {
+    "surface.display": {
+      "use": "A display field (LCD): plots, traces, readouts",
+      "fallback": "#101214"
+    },
+    "line.display": {
+      "use": "Grid and guide lines inside a display",
+      "fallback": "#353C40"
+    },
+    "text.display": {
+      "use": "Values and titles inside a display",
+      "fallback": "#E0E0E0"
+    },
+    "text.display-label": {
+      "use": "Scale text, units and gesture hints in a display",
+      "fallback": "#A3ADAF"
+    },
+    "signal.primary": {
+      "use": "The main signal, event or series; on and mapped",
+      "fallback": "#E8B86D"
+    },
+    "signal.secondary": {
+      "use": "A second signal, a range, an arc, modulation",
+      "fallback": "#81BED0"
+    },
+    "state.held": {
+      "use": "Frozen or latched material; always with a label",
+      "fallback": "#8CC8B5"
+    },
+    "state.modulation": {
+      "use": "A value that an external modulator moves",
+      "fallback": "#81BED0"
+    },
+    "tint.ground": {
+      "use": "The dark screen of a colour device (Chem Set). Fixed: it does not follow the Live theme, so the four colours on it always go together",
+      "fallback": "#0F1416"
+    },
+    "tint.ink": {
+      "use": "Values on a tint.ground screen: a warm cream",
+      "fallback": "#F1EAD6"
+    },
+    "tint.ink-quiet": {
+      "use": "Labels and guides on a tint.ground screen",
+      "fallback": "#8E9A9C"
+    },
+    "tint.mint": {
+      "use": "The first of four colours that go together (Chem Set: the wet channel)",
+      "fallback": "#46D3AE"
+    },
+    "tint.amber": {
+      "use": "The second of four colours (Chem Set: the loop)",
+      "fallback": "#F5A54A"
+    },
+    "tint.sky": {
+      "use": "The third of four colours (Chem Set: the clock)",
+      "fallback": "#69B6F5"
+    },
+    "tint.rose": {
+      "use": "The fourth of four colours (Chem Set: Freeze and Overdub, what holds)",
+      "fallback": "#F27598"
+    }
+  },
+  "contrast": [
+    {
+      "fg": "text.display",
+      "bg": "surface.display",
+      "min": 4.5,
+      "use": "readouts"
+    },
+    {
+      "fg": "text.display-label",
+      "bg": "surface.display",
+      "min": 4.5,
+      "use": "labels and hints in a display"
+    },
+    {
+      "fg": "signal.primary",
+      "bg": "surface.display",
+      "min": 3.0,
+      "use": "main trace"
+    },
+    {
+      "fg": "signal.secondary",
+      "bg": "surface.display",
+      "min": 3.0,
+      "use": "second trace"
+    },
+    {
+      "fg": "state.held",
+      "bg": "surface.display",
+      "min": 3.0,
+      "use": "frozen marker"
+    },
+    {
+      "fg": "state.alert",
+      "bg": "surface.display",
+      "min": 3.0,
+      "use": "fault marker"
+    },
+    {
+      "fg": "state.inactive",
+      "bg": "surface.display",
+      "min": 3.0,
+      "use": "bypassed trace"
+    },
+    {
+      "fg": "tint.ink",
+      "bg": "tint.ground",
+      "min": 4.5,
+      "use": "values on a colour screen"
+    },
+    {
+      "fg": "tint.ink-quiet",
+      "bg": "tint.ground",
+      "min": 3.0,
+      "use": "labels and colours on a colour screen"
+    },
+    {
+      "fg": "tint.mint",
+      "bg": "tint.ground",
+      "min": 3.0,
+      "use": "labels and colours on a colour screen"
+    },
+    {
+      "fg": "tint.amber",
+      "bg": "tint.ground",
+      "min": 3.0,
+      "use": "labels and colours on a colour screen"
+    },
+    {
+      "fg": "tint.sky",
+      "bg": "tint.ground",
+      "min": 3.0,
+      "use": "labels and colours on a colour screen"
+    },
+    {
+      "fg": "tint.rose",
+      "bg": "tint.ground",
+      "min": 3.0,
+      "use": "labels and colours on a colour screen"
+    }
+  ]
+}

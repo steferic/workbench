@@ -1,0 +1,370 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/tintkit.py",
+  "name": "tint-tag-sky-right",
+  "surround": "tint.ground",
+  "description": "A value of a colour device on its dark screen: a label in quiet ink over the value, in sky, aligned right. It is dragged like a Live numbox (up, Shift for fine, a double-click for the default); a mode takes the next entry on a click.",
+  "machine": {
+    "id": "numbox",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "drag",
+              "DISABLE": "rest"
+            }
+          },
+          "drag": {
+            "on": {
+              "POINTER_UP": "hover",
+              "CANCEL": "hover",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ADJUST": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 72,
+    "h": 26
+  },
+  "slots": {
+    "label": "size",
+    "value": "50 %"
+  },
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        72,
+        26
+      ],
+      "radius": "compact"
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        0,
+        0,
+        72,
+        10
+      ],
+      "align": "right",
+      "type": "caption",
+      "size": 8.5,
+      "on": "hit"
+    },
+    "readout": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        0,
+        10,
+        72,
+        16
+      ],
+      "align": "right",
+      "type": "value",
+      "size": 13,
+      "on": "hit"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 1
+    }
+  },
+  "look": [
+    {
+      "part": "label",
+      "set": {
+        "text": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "readout",
+      "set": {
+        "text": "tint.sky"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "label",
+      "set": {
+        "text": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "hit",
+      "set": {
+        "fill": "tint.ground"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "label",
+      "set": {
+        "text": "tint.ink"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "readout",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "part": "hit",
+      "token": "hover"
+    },
+    {
+      "part": "readout",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "intents": [
+    {
+      "name": "adjust",
+      "pointer": [
+        "POINTER_DOWN"
+      ],
+      "keyboard": [
+        "KEY_ADJUST"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "ArrowUp",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowLeft",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowRight",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "Home",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "End",
+      "event": "KEY_ADJUST"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "The label in quiet ink, the value in the colour of its channel.",
+      "state": [
+        "interaction.rest",
+        "focus.blurred",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the value: the label brightens.",
+      "state": [
+        "interaction.hover",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Drag",
+      "why": "The value follows the pointer.",
+      "state": [
+        "interaction.drag",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus: arrows change the value.",
+      "state": [
+        "focus.focused",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The value does not apply now (the routing while a channel is off).",
+      "state": [
+        "availability.disabled",
+        "interaction.rest"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.drag"
+      ],
+      "why": "DISABLE sends drag back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "interaction.rest",
+      "why": "There is no drag to cancel."
+    },
+    {
+      "event": "KEY_ADJUST",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.drag",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_LEAVE",
+      "when": "interaction.drag",
+      "why": "A drag continues outside the widget until the pointer is released."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": []
+}

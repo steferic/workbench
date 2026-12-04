@@ -1,0 +1,314 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "probe",
+  "category": "device",
+  "description": "x",
+  "machine": {
+    "id": "probe",
+    "type": "parallel",
+    "states": {
+      "power": {
+        "initial": "on",
+        "states": {
+          "on": {
+            "on": {
+              "BYPASS": "bypassed"
+            }
+          },
+          "bypassed": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "on"
+            }
+          }
+        }
+      },
+      "help": {
+        "initial": "closed",
+        "states": {
+          "closed": {
+            "on": {
+              "HELP.OPEN": "open",
+              "HELP.TOGGLE": "open"
+            }
+          },
+          "open": {
+            "on": {
+              "HELP.CLOSE": "closed",
+              "HELP.TOGGLE": "closed"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 420,
+    "h": 190
+  },
+  "frame": "body",
+  "slots": {
+    "title": "Probe",
+    "hp": "help text"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        300,
+        190
+      ],
+      "radius": "panel"
+    },
+    "power": {
+      "kind": "child",
+      "component": "dot-button",
+      "at": [
+        6,
+        3
+      ],
+      "size": [
+        14,
+        14
+      ],
+      "slots": {
+        "label": ""
+      },
+      "bind": [
+        {
+          "when": [
+            "power.on"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        }
+      ]
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        26,
+        3,
+        140,
+        14
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 10,
+      "on": "body"
+    },
+    "secPanelR": {
+      "kind": "box",
+      "rect": [
+        280,
+        22,
+        116,
+        166
+      ],
+      "radius": 4,
+      "clip": true
+    },
+    "stripR": {
+      "kind": "child",
+      "component": "strip",
+      "at": [
+        280,
+        22
+      ],
+      "size": [
+        16,
+        166
+      ],
+      "slots": {
+        "label": "Help"
+      },
+      "bind": [
+        {
+          "when": [
+            "help.open"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "sec": {
+      "kind": "box",
+      "rect": [
+        6,
+        22,
+        200,
+        166
+      ],
+      "radius": 4
+    },
+    "hp": {
+      "kind": "text",
+      "slot": "hp",
+      "rect": [
+        284,
+        40,
+        100,
+        10
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9,
+      "on": "secPanelR",
+      "clip": true
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.device",
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "secPanelR",
+      "set": {
+        "fill": "surface.section"
+      }
+    },
+    {
+      "part": "secPanelR",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "hp",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "help.open",
+      "part": "body",
+      "set": {
+        "rect": [
+          0,
+          0,
+          420,
+          190
+        ]
+      }
+    },
+    {
+      "when": "help.open",
+      "part": "stripR",
+      "set": {
+        "dx": 120
+      }
+    },
+    {
+      "when": "help.open",
+      "part": "secPanelR",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "help.open",
+      "part": "hp",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "power.bypassed",
+      "part": "title",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "part": "sec",
+      "set": {
+        "fill": "surface.section"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "event": "HELP.OPEN",
+      "part": "body",
+      "token": "panel-slide"
+    },
+    {
+      "event": "HELP.OPEN",
+      "part": "stripR",
+      "token": "panel-slide"
+    },
+    {
+      "event": "HELP.CLOSE",
+      "part": "body",
+      "token": "panel-slide"
+    },
+    {
+      "event": "HELP.CLOSE",
+      "part": "stripR",
+      "token": "panel-slide"
+    },
+    {
+      "event": "HELP.TOGGLE",
+      "part": "body",
+      "token": "panel-slide"
+    },
+    {
+      "event": "HELP.TOGGLE",
+      "part": "stripR",
+      "token": "panel-slide"
+    },
+    {
+      "event": "BYPASS",
+      "part": "title",
+      "token": "hover"
+    },
+    {
+      "event": "ENABLE",
+      "part": "title",
+      "token": "hover"
+    },
+    {
+      "part": "secPanelR",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "hp",
+      "token": "panel-reveal"
+    }
+  ],
+  "stories": [
+    {
+      "name": "s",
+      "why": "w",
+      "state": [
+        "help.closed"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

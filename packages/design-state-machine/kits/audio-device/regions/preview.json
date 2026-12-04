@@ -1,0 +1,8 @@
+{
+  "description": "The host previews the device, for example while the user browses presets with hot-swap.",
+  "initial": "off",
+  "states": {
+    "off": { "on": { "PREVIEW_ON": "on" } },
+    "on":  { "on": { "PREVIEW_OFF": "off" } }
+  }
+}

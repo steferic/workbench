@@ -1,0 +1,439 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "send-button",
+  "category": "component",
+  "theme": "light",
+  "surround": "surface.device",
+  "description": "A button for a web app, laid out by the layout model: a row that centres an icon and a label. The button hugs its label, so a long translation makes it wider. While it sends, the label hides and the spinner takes its place. It is the reference for a component that an application binds with adapters/web/dom.js.",
+  "machine": {
+    "id": "send-button",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "CANCEL": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred"
+            }
+          }
+        }
+      },
+      "job": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "POINTER_UP": {
+                "target": "sending",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "interaction.pressed"
+                  }
+                }
+              },
+              "KEY_SUBMIT": {
+                "target": "sending",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "focus.focused",
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "sending": {
+            "tags": [
+              "waiting"
+            ],
+            "on": {
+              "DONE": "idle",
+              "FAIL": "idle"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 120,
+    "h": 32
+  },
+  "layout": {
+    "mode": "row",
+    "gap": "related",
+    "padding": "inset",
+    "align": "center",
+    "justify": "center"
+  },
+  "viewports": [
+    {
+      "name": "narrow sidebar",
+      "w": 96,
+      "h": 32
+    }
+  ],
+  "slots": {
+    "label": "Send"
+  },
+  "samples": [
+    {
+      "name": "German",
+      "why": "The longest translation of the label.",
+      "slots": {
+        "label": "Senden"
+      }
+    }
+  ],
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        120,
+        32
+      ],
+      "boundary": true,
+      "radius": "control"
+    },
+    "spinner": {
+      "kind": "box",
+      "radius": 6,
+      "layout": {
+        "width": 12,
+        "height": 12
+      }
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "type": "label",
+      "on": "body"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "body",
+      "outset": 2
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.raised",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "spinner",
+      "set": {
+        "hidden": true,
+        "fill": "signal.primary"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "body",
+      "set": {
+        "fill": "surface.group"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "body",
+      "set": {
+        "fill": "surface.section"
+      }
+    },
+    {
+      "when": "job.sending",
+      "part": "spinner",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "job.sending",
+      "part": "label",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "body",
+      "set": {
+        "fill": "surface.device",
+        "stroke": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "to": "interaction.hover",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "to": "interaction.rest",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "to": "interaction.pressed",
+      "part": "body",
+      "token": "settle"
+    },
+    {
+      "to": "job.sending",
+      "part": "label",
+      "token": "swap"
+    },
+    {
+      "to": "job.sending",
+      "part": "spinner",
+      "token": "spring-pop"
+    },
+    {
+      "to": "job.idle",
+      "part": "label",
+      "token": "swap"
+    },
+    {
+      "to": "job.idle",
+      "part": "spinner",
+      "token": "settle"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "still": [
+    {
+      "to": "focus.focused",
+      "part": "ring",
+      "why": "A focus ring must appear at once: a fade delays the answer to a key press."
+    },
+    {
+      "to": "focus.blurred",
+      "part": "ring",
+      "why": "The ring goes with the focus, at once, so that two rings never show."
+    }
+  ],
+  "intents": [
+    {
+      "name": "send",
+      "pointer": [
+        "POINTER_DOWN",
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_SUBMIT"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_SUBMIT"
+    },
+    {
+      "key": " ",
+      "event": "KEY_SUBMIT"
+    }
+  ],
+  "a11y": {
+    "role": "button",
+    "label": "label",
+    "states": {
+      "busy": "job.sending"
+    }
+  },
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "The button as a page shows it.",
+      "state": [
+        "interaction.rest",
+        "job.idle"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The fill answers the pointer.",
+      "state": [
+        "interaction.hover"
+      ]
+    },
+    {
+      "name": "Sending",
+      "why": "The label gives way to the spinner, and the button keeps its width.",
+      "state": [
+        "job.sending"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The ring shows for the keyboard.",
+      "state": [
+        "focus.focused"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "Every colour goes to state.inactive.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "DISABLE moves the focus region to blurred, and FOCUS has a guard on availability.enabled."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "DISABLE moves the interaction region to rest, and POINTER_ENTER has a guard on availability.enabled."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE moves the interaction region to rest, and only hover leads to pressed."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "interaction.hover",
+      "why": "The browser sends pointercancel only during a press; there is no press to cancel here."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "A press starts from hover. In rest the pointer is not over the button, or the button is disabled."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the button."
+    },
+    {
+      "event": "POINTER_LEAVE",
+      "when": "interaction.pressed",
+      "why": "The press captures the pointer: it ends with POINTER_UP or CANCEL, also when the pointer moves off."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press on this button (the press started on another element) must not send."
+    }
+  ]
+}

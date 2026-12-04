@@ -1,0 +1,392 @@
+{
+  "schema": "dsm-design-system-v1",
+  "id": "editorial",
+  "name": "Editorial walkthrough",
+  "description": "White pages, cobalt step numbers and large source screenshots.",
+  "font": "Arial, sans-serif",
+  "roles": {
+    "surface.device": "#FFFFFF",
+    "surface.frame": "#FFFFFF",
+    "surface.display": "#FFFFFF",
+    "surface.section": "#F2F4FA",
+    "surface.group": "#FFFFFF",
+    "surface.raised": "#FFFFFF",
+    "line.display": "#353C40",
+    "line.surface": "#353C40",
+    "line.control": "#768186",
+    "line.focus": "#214FE8",
+    "text.surface": "#111111",
+    "text.surface-quiet": "#555555",
+    "text.display": "#111111",
+    "text.display-label": "#555555",
+    "signal.primary": "#214FE8",
+    "signal.secondary": "#214FE8",
+    "state.on": "#E8B86D",
+    "state.held": "#8CC8B5",
+    "state.alert": "#EE8F83",
+    "state.inactive": "#8C8C8C",
+    "state.modulation": "#81BED0",
+    "shadow.highlight": "#2B3035",
+    "shadow.drop": "#0A0B0C",
+    "tint.ground": "#0F1416",
+    "tint.ink": "#F1EAD6",
+    "tint.ink-quiet": "#8E9A9C",
+    "tint.mint": "#46D3AE",
+    "tint.amber": "#F5A54A",
+    "tint.sky": "#69B6F5",
+    "tint.rose": "#F27598"
+  },
+  "scale": {
+    "schema": "dsm-scale-v1",
+    "description": "Type and space in abstract units (1 unit = 1 device pixel at 100% zoom). Platform limits, such as a fixed device height, belong to the adapter.",
+    "space": {
+      "unit": 4,
+      "inset": 8,
+      "group": 8,
+      "related": 4
+    },
+    "type": {
+      "caption": {
+        "size": 10,
+        "use": "Supporting metadata only"
+      },
+      "label": {
+        "size": 11,
+        "use": "Control labels"
+      },
+      "value": {
+        "size": 12,
+        "use": "Values and readouts"
+      },
+      "title": {
+        "size": 13,
+        "use": "A section heading"
+      },
+      "document": {
+        "size": 46,
+        "use": "Workflow document"
+      },
+      "heading": {
+        "size": 26,
+        "use": "Workflow heading"
+      },
+      "number": {
+        "size": 32,
+        "use": "Workflow number"
+      },
+      "body": {
+        "size": 20,
+        "use": "Workflow body"
+      },
+      "note": {
+        "size": 16,
+        "use": "Workflow note"
+      },
+      "kicker": {
+        "size": 16,
+        "use": "Workflow kicker"
+      }
+    },
+    "stroke": {
+      "guide": 1,
+      "curve": 1.5,
+      "focus": 2
+    },
+    "radius": {
+      "control": 3,
+      "panel": 6,
+      "section": 4,
+      "group": 4,
+      "display": 4,
+      "compact": 2,
+      "indicator": 3,
+      "none": 0
+    },
+    "target": {
+      "min": 24,
+      "dense": 15
+    }
+  },
+  "motion": {
+    "schema": "dsm-motion-v1",
+    "description": "Named movements. Durations are starting points for design review, not measured budgets. `reduced` and `static` replace only the fields they name. A token in beats follows the host tempo. A token with kind \"spring\" has time (s, about how long to arrive) and bounce (0 = no overshoot, up to 0.9); it keeps its speed when retargeted.",
+    "tokens": {
+      "snap": {
+        "duration": 0,
+        "curve": "step",
+        "use": "A state change with no transition"
+      },
+      "settle": {
+        "duration": 100,
+        "curve": "out-cubic",
+        "reduced": {
+          "duration": 0
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "A control reaches its new value"
+      },
+      "hover": {
+        "duration": 120,
+        "curve": "out-quad",
+        "static": {
+          "duration": 0
+        },
+        "use": "Hover and selection; never overshoots"
+      },
+      "flash": {
+        "duration": 180,
+        "curve": "decay",
+        "reduced": {
+          "duration": 120
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "An event: immediate onset, then decay. Static shows no trace."
+      },
+      "trail": {
+        "duration": 600,
+        "curve": "decay",
+        "reduced": {
+          "duration": 0
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "A secondary history mark behind an exact current mark"
+      },
+      "fade-inactive": {
+        "duration": 200,
+        "curve": "in-out-cubic",
+        "reduced": {
+          "duration": 100
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "Colours move to state.inactive when the device turns off"
+      },
+      "panel-reveal": {
+        "duration": 120,
+        "curve": "out-cubic",
+        "reduced": {
+          "duration": 0
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "Content of a panel that opens. The size changes at once; only the content moves."
+      },
+      "pulse-beat": {
+        "unit": "beat",
+        "period": 1,
+        "curve": "pulse",
+        "reduced": {
+          "curve": "hold"
+        },
+        "static": {
+          "curve": "hold"
+        },
+        "use": "A state that waits for the next beat or bar"
+      },
+      "blink-learn": {
+        "unit": "ms",
+        "period": 400,
+        "curve": "square",
+        "static": {
+          "curve": "hold"
+        },
+        "use": "A slot that waits for a target. Matches Live's Map chip: 200 ms on, 200 ms off."
+      },
+      "spring-settle": {
+        "kind": "spring",
+        "time": 0.09,
+        "bounce": 0,
+        "reduced": {
+          "time": 0.05
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "A value reaches its target with momentum and no overshoot: knobs, playheads that ease"
+      },
+      "spring-pop": {
+        "kind": "spring",
+        "time": 0.16,
+        "bounce": 0.35,
+        "reduced": {
+          "bounce": 0
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "Something arrives with a small overshoot: a hit, a shape that appears, a chip that lights"
+      },
+      "spring-panel": {
+        "kind": "spring",
+        "time": 0.2,
+        "bounce": 0.12,
+        "reduced": {
+          "time": 0.1,
+          "bounce": 0
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "A panel's content moves into place"
+      },
+      "spring-camera": {
+        "kind": "spring",
+        "time": 0.6,
+        "bounce": 0,
+        "reduced": {
+          "time": 0.3
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "A 3D view turns to a new angle"
+      },
+      "panel-slide": {
+        "kind": "spring",
+        "time": 0.16,
+        "bounce": 0,
+        "reduced": {
+          "time": 0.08,
+          "bounce": 0
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "A device grows to the side when a panel opens: the body, and what is at its edge, move together and settle without overshoot"
+      },
+      "press": {
+        "kind": "spring",
+        "time": 0.05,
+        "bounce": 0.1,
+        "reduced": {
+          "time": 0.03,
+          "bounce": 0
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "A raised shape sinks under a press and comes back on release (elevation): quick, with a very small rebound. Measured: it settles to within 2 % in about 170 ms"
+      },
+      "spring-morph": {
+        "kind": "spring",
+        "time": 0.24,
+        "bounce": 0.25,
+        "reduced": {
+          "time": 0.1,
+          "bounce": 0
+        },
+        "static": {
+          "time": 0
+        },
+        "use": "A shape changes size or position and settles softly: a button that becomes a circle, a card that grows"
+      },
+      "draw": {
+        "duration": 340,
+        "curve": "out-cubic",
+        "reduced": {
+          "duration": 0
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "A mark that draws itself on: a tick"
+      },
+      "swap": {
+        "duration": 240,
+        "curve": "in-out-cubic",
+        "reduced": {
+          "duration": 120
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "Text that another text replaces: it fades out, then the new text fades in"
+      },
+      "spin": {
+        "unit": "ms",
+        "period": 900,
+        "curve": "linear",
+        "reduced": {
+          "period": 2400
+        },
+        "static": {
+          "curve": "hold"
+        },
+        "use": "A wait: an arc that turns once each period"
+      },
+      "shake": {
+        "duration": 480,
+        "curve": "shake",
+        "amplitude": 7,
+        "reduced": {
+          "duration": 0
+        },
+        "static": {
+          "duration": 0
+        },
+        "use": "A rejection: the component swings from side to side, then rests. An event trace; amplitude is in units."
+      },
+      "draw-late": {
+        "duration": 340,
+        "onset": 240,
+        "curve": "out-cubic",
+        "reduced": {
+          "duration": 0,
+          "onset": 0
+        },
+        "static": {
+          "duration": 0,
+          "onset": 0
+        },
+        "use": "A mark that draws itself on after the shape that holds it has formed: the tick in a circle"
+      }
+    }
+  },
+  "patterns": {
+    "audio.body": {
+      "radius": "panel",
+      "fill": "surface.device",
+      "stroke": "line.surface"
+    },
+    "audio.section": {
+      "radius": "section",
+      "fill": "surface.section"
+    },
+    "audio.group": {
+      "radius": "group",
+      "fill": "surface.group"
+    },
+    "audio.display": {
+      "radius": "display",
+      "fill": "surface.display",
+      "stroke": "line.display"
+    },
+    "audio.divider": {
+      "radius": "none",
+      "fill": "line.surface"
+    },
+    "audio.display-divider": {
+      "radius": "none",
+      "fill": "line.display"
+    },
+    "tint.display": {
+      "radius": "display",
+      "fill": "tint.ground",
+      "stroke": null
+    },
+    "tint.section": {
+      "radius": "section",
+      "fill": "tint.ground"
+    }
+  },
+  "surfaces": {},
+  "componentLooks": {}
+}

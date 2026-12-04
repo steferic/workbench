@@ -1,0 +1,173 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "rack-cost",
+  "surround": "surface.device",
+  "description": "The cost badge of a rack: the time of its chain in milliseconds. Its colour follows the load, as the badge of a card does: quiet when cheap, the signal colour when moderate, the alert colour when heavy. The host reports the load (LOAD.CHEAP, LOAD.MODERATE, LOAD.HEAVY) and the text. It has no pointer.",
+  "machine": {
+    "id": "rack-cost",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "load": {
+        "initial": "cheap",
+        "states": {
+          "cheap": {
+            "on": {
+              "LOAD.MODERATE": "moderate",
+              "LOAD.HEAVY": "heavy"
+            }
+          },
+          "moderate": {
+            "on": {
+              "LOAD.CHEAP": "cheap",
+              "LOAD.HEAVY": "heavy"
+            }
+          },
+          "heavy": {
+            "on": {
+              "LOAD.CHEAP": "cheap",
+              "LOAD.MODERATE": "moderate"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 46,
+    "h": 14
+  },
+  "slots": {
+    "label": "0.6 ms"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        46,
+        14
+      ],
+      "radius": 7
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        0,
+        0,
+        46,
+        14
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 9,
+      "on": "body"
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.group",
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "load.moderate",
+      "part": "label",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "when": "load.heavy",
+      "part": "label",
+      "set": {
+        "text": "state.alert"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Cheap",
+      "why": "The chain costs little: the time is quiet.",
+      "state": [
+        "load.cheap",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Moderate",
+      "why": "The chain costs a fair part of the frame: the time takes the signal colour.",
+      "state": [
+        "load.moderate",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Heavy",
+      "why": "The chain is expensive: the time is in the alert colour.",
+      "state": [
+        "load.heavy",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Off",
+      "why": "The rack is off: the time is inactive.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

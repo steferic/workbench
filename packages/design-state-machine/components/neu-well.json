@@ -1,0 +1,353 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "neu-well",
+  "description": "A sunken well for a text value of a camera node (a file name, a text): it is carved into the page, and the text is in the colour of a display. A click edits the value. Same machine, intents and keys as `chip-lcd`. Its width is set by the node that holds it.",
+  "machine": {
+    "id": "neu-well",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "off",
+        "states": {
+          "off": {
+            "on": {
+              "VALUE_ON": "on"
+            }
+          },
+          "on": {
+            "on": {
+              "VALUE_OFF": "off"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 58,
+    "h": 16
+  },
+  "slots": {
+    "label": "Map"
+  },
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        58,
+        16
+      ],
+      "radius": 2,
+      "boundary": true
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        5,
+        0,
+        48,
+        16
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 8,
+      "on": "hit"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 2
+    }
+  },
+  "look": [
+    {
+      "part": "hit",
+      "set": {
+        "fill": "surface.display",
+        "elevation": "inset"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.display-label"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "hit",
+      "set": {
+        "elevation": "inset-sm"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "hit",
+      "set": {
+        "elevation": "inset"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "hit",
+      "set": {
+        "fill": "surface.display"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "label",
+      "set": {
+        "text": "text.display"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "hit",
+      "token": "hover"
+    },
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "toggle",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Empty",
+      "why": "A sunken well with the name of the control.",
+      "state": [
+        "value.off",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Set",
+      "why": "The well holds a value: the text is in the dark colour of a display (an empty well shows the name of the control in a quieter grey).",
+      "state": [
+        "value.on",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the well.",
+      "state": [
+        "interaction.hover",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Pressed",
+      "why": "The pointer is down.",
+      "state": [
+        "interaction.pressed",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "value.off",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled, on",
+      "why": "The node is off; the well still shows its value.",
+      "state": [
+        "availability.disabled",
+        "value.on"
+      ]
+    }
+  ],
+  "surround": "surface.display",
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": [],
+  "theme": "neumorphic"
+}

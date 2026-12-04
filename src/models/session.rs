@@ -66,6 +66,10 @@ pub struct Session {
     /// A helper can read a parent's checkout without owning its lifecycle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_workdir: Option<PathBuf>,
+    /// Program Resume Protocol (`OSC 7577`) hint reported by the running CLI,
+    /// persisted so daemon restarts can restore arbitrary compatible programs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_hint: Option<crate::resume::ResumeHint>,
 }
 
 /// Which job and which run of it a session belongs to.
@@ -109,6 +113,7 @@ impl Session {
             job: None,
             helper_run: None,
             helper_workdir: None,
+            resume_hint: None,
         }
     }
 
@@ -139,6 +144,7 @@ impl Session {
             job: None,
             helper_run: None,
             helper_workdir: None,
+            resume_hint: None,
         }
     }
 
@@ -170,6 +176,7 @@ impl Session {
             job: None,
             helper_run: None,
             helper_workdir: None,
+            resume_hint: None,
         }
     }
 
@@ -195,6 +202,7 @@ impl Session {
             job: None,
             helper_run: None,
             helper_workdir: None,
+            resume_hint: None,
         }
     }
 

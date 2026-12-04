@@ -19,7 +19,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tiny_http::{Header, Response, Server};
 
-const MAX_FILES: usize = 6_000;
+const MAX_FILES: usize = 25_000;
 const MAX_PREVIEW_BYTES: usize = 512 * 1024;
 const MAX_ASK_BYTES: usize = 64 * 1024;
 const MAX_PROMPT_CHARS: usize = 4_000;
@@ -377,6 +377,38 @@ struct TreeEntry {
     size: Option<u64>,
     modified: Option<u64>,
     status: Option<&'static str>,
+    commits: u32,
+}
+
+#[derive(Debug, Serialize)]
+struct ModuleNode {
+    id: String,
+    label: String,
+    path: String,
+    files: usize,
+    bytes: u64,
+    dirty_files: usize,
+    commits: u32,
+    primary_lang: String,
+    manifest: Option<&'static str>,
+    in_degree: usize,
+    out_degree: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct ModuleEdge {
+    from: String,
+    to: String,
+    weight: usize,
+    sample: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ModulesResponse {
+    workspace: String,
+    name: String,
+    modules: Vec<ModuleNode>,
+    edges: Vec<ModuleEdge>,
 }
 
 #[derive(Debug, Serialize)]
@@ -442,6 +474,22 @@ fn handle(
                 Err(err) => status(500, &format!("could not scan repository: {err}")),
             }
         }
+        ("GET", "/api/modules") => {
+            let Some(id) = query_value(query, "workspace") else {
+                return status(400, "missing workspace");
+            };
+            let workspace = shared
+                .read()
+                .ok()
+                .and_then(|shared| shared.workspaces.iter().find(|item| item.id == id).cloned());
+            let Some(workspace) = workspace else {
+                return status(404, "unknown workspace");
+            };
+            match scan_modules(&workspace) {
+                Ok(graph) => json(serde_json::to_string(&graph).unwrap_or_default()),
+                Err(err) => status(500, &format!("could not analyze modules: {err}")),
+            }
+        }
         ("GET", "/api/file") => {
             let Some(id) = query_value(query, "workspace") else {
                 return status(400, "missing workspace");
@@ -475,7 +523,11 @@ fn handle(
                 None => status(404, "unknown request"),
             }
         }
-        (_, "/" | "/canvas" | "/api/workspaces" | "/api/tree" | "/api/file" | "/api/ask") => {
+        (
+            _,
+            "/" | "/canvas" | "/api/workspaces" | "/api/tree" | "/api/modules" | "/api/file"
+            | "/api/ask",
+        ) => {
             status(405, "method not allowed")
         }
         _ => status(404, "not found"),
@@ -1144,10 +1196,15 @@ fn scan_workspace(workspace: &CanvasWorkspace) -> Result<TreeResponse> {
     } else {
         HashMap::new()
     };
+    let churn = if tracked {
+        git_churn_counts(&workspace.path)
+    } else {
+        HashMap::new()
+    };
 
     let mut entries: Vec<TreeEntry> = paths
         .into_iter()
-        .filter_map(|relative| tree_entry(&workspace.path, relative, &statuses))
+        .filter_map(|relative| tree_entry(&workspace.path, relative, &statuses, &churn))
         .collect();
     entries.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
 
@@ -1158,6 +1215,451 @@ fn scan_workspace(workspace: &CanvasWorkspace) -> Result<TreeResponse> {
         entries,
         truncated,
         tracked,
+    })
+}
+
+fn git_churn_counts(root: &Path) -> HashMap<String, u32> {
+    let Some(output) = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["log", "-n", "300", "--name-only", "--pretty=format:"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+    else {
+        return HashMap::new();
+    };
+    let mut counts = HashMap::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            *counts.entry(trimmed.to_string()).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+fn is_source_ext(ext: Option<&str>) -> bool {
+    matches!(
+        ext,
+        Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "rs" | "py" | "go")
+    )
+}
+
+fn detect_module_roots(root: &Path, entries: &[TreeEntry]) -> HashMap<String, Option<&'static str>> {
+    let mut manifests: HashMap<String, &'static str> = HashMap::new();
+    for e in entries {
+        let manifest_kind = match e.name.as_str() {
+            "package.json" => Some("package.json"),
+            "Cargo.toml" => Some("Cargo.toml"),
+            "pyproject.toml" => Some("pyproject.toml"),
+            "go.mod" => Some("go.mod"),
+            _ => None,
+        };
+        if let Some(kind) = manifest_kind {
+            let dir = e
+                .path
+                .rsplit_once('/')
+                .map(|(d, _)| d.to_string())
+                .unwrap_or_default();
+            // Skip nested manifests deeper than depth 3 (usually test fixtures).
+            if dir.split('/').filter(|s| !s.is_empty()).count() <= 3 {
+                manifests.entry(dir).or_insert(kind);
+            }
+        }
+    }
+
+    let sub_manifests: Vec<(String, &'static str)> = manifests
+        .iter()
+        .filter(|(d, _)| !d.is_empty())
+        .map(|(d, k)| (d.clone(), *k))
+        .collect();
+
+    let mut module_roots: HashMap<String, Option<&'static str>> = HashMap::new();
+
+    if sub_manifests.len() >= 2 {
+        // Monorepo: each sub-package manifest is a first-class module.
+        for (dir, kind) in sub_manifests {
+            module_roots.insert(dir, Some(kind));
+        }
+        // Also capture any top-level directories not covered by a sub-package manifest.
+        for e in entries {
+            if let Some((top, _)) = e.path.split_once('/') {
+                let covered = module_roots
+                    .keys()
+                    .any(|m| m == top || m.starts_with(&format!("{top}/")));
+                if !covered {
+                    module_roots.entry(top.to_string()).or_insert(None);
+                }
+            }
+        }
+    } else {
+        // Single-package repo: expand `src/` (or `app/` / `lib/`) one level into subsystems,
+        // plus keep other top-level directories (e.g. `workbench-desktop`, `packages`, etc.).
+        for (dir, kind) in sub_manifests {
+            module_roots.insert(dir, Some(kind));
+        }
+        for e in entries {
+            let parts: Vec<&str> = e.path.split('/').collect();
+            if parts.len() >= 3 && matches!(parts[0], "src" | "app" | "lib" | "packages" | "apps") {
+                let sub = format!("{}/{}", parts[0], parts[1]);
+                let under_manifest = module_roots
+                    .keys()
+                    .any(|m| !m.is_empty() && (sub == *m || sub.starts_with(&format!("{m}/"))));
+                if !under_manifest {
+                    module_roots.entry(sub).or_insert(None);
+                }
+            } else if parts.len() >= 2 {
+                let top = parts[0].to_string();
+                let expanded = matches!(top.as_str(), "src" | "app" | "lib" | "packages" | "apps")
+                    && entries
+                        .iter()
+                        .any(|other| other.path.starts_with(&format!("{top}/")) && other.path.matches('/').count() >= 2);
+                if !expanded {
+                    module_roots.entry(top).or_insert(None);
+                }
+            }
+        }
+        // Keep root `src` bucket if there are loose files directly inside `src/`
+        if entries
+            .iter()
+            .any(|e| e.path.starts_with("src/") && e.path.matches('/').count() == 1)
+        {
+            module_roots.entry("src".to_string()).or_insert(None);
+        }
+    }
+
+    // Fallback: always ensure root exists if there are root-level files.
+    let _ = root;
+    module_roots.entry(String::new()).or_insert(manifests.get("").copied());
+    module_roots
+}
+
+fn assign_module(path: &str, sorted_roots: &[String]) -> String {
+    // `sorted_roots` is sorted longest-first so nested packages match before parents.
+    for root in sorted_roots {
+        if root.is_empty() {
+            continue;
+        }
+        if path == root || path.starts_with(&format!("{root}/")) {
+            return root.clone();
+        }
+    }
+    String::new()
+}
+
+fn read_pkg_name(root: &Path, module_dir: &str) -> Option<String> {
+    let pkg_path = if module_dir.is_empty() {
+        root.join("package.json")
+    } else {
+        root.join(module_dir).join("package.json")
+    };
+    let raw = std::fs::read_to_string(pkg_path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    val.get("name")?.as_str().map(str::to_string)
+}
+
+fn extract_import_specs(ext: &str, content: &str) -> Vec<String> {
+    let mut specs = Vec::new();
+    match ext {
+        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" => {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("//") || trimmed.starts_with('*') {
+                    continue;
+                }
+                for needle in ["from '", "from \"", "import '", "import \"", "require('", "require(\"", "import('", "import(\""] {
+                    let mut rest = trimmed;
+                    while let Some(idx) = rest.find(needle) {
+                        let quote = needle.as_bytes()[needle.len() - 1] as char;
+                        let after = &rest[idx + needle.len()..];
+                        if let Some(end) = after.find(quote) {
+                            let spec = &after[..end];
+                            if !spec.is_empty() && spec.len() < 160 {
+                                specs.push(spec.to_string());
+                            }
+                            rest = &after[end + 1..];
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        "rs" => {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("use ") {
+                    let head = rest
+                        .split(|c: char| matches!(c, ';' | '{' | ' '))
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    if !head.is_empty() {
+                        specs.push(head.to_string());
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("crate::") {
+                    let seg = rest.split("::").next().unwrap_or("").trim();
+                    if !seg.is_empty() {
+                        specs.push(format!("crate::{seg}"));
+                    }
+                }
+            }
+        }
+        "py" => {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("from ") {
+                    if let Some((mod_part, _)) = rest.split_once(" import") {
+                        let m = mod_part.trim();
+                        if !m.is_empty() {
+                            specs.push(m.to_string());
+                        }
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("import ") {
+                    if let Some(first) = rest.split(|c: char| c == ',' || c == ' ').next() {
+                        let m = first.trim();
+                        if !m.is_empty() {
+                            specs.push(m.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    specs
+}
+
+fn normalize_rel_path(from_dir: &str, spec: &str) -> String {
+    let mut stack: Vec<&str> = from_dir.split('/').filter(|s| !s.is_empty()).collect();
+    for part in spec.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                stack.pop();
+            }
+            seg => stack.push(seg),
+        }
+    }
+    stack.join("/")
+}
+
+fn scan_modules(workspace: &CanvasWorkspace) -> Result<ModulesResponse> {
+    let tree = scan_workspace(workspace)?;
+    let root_manifests = detect_module_roots(&workspace.path, &tree.entries);
+    let mut sorted_roots: Vec<String> = root_manifests.keys().cloned().collect();
+    sorted_roots.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+
+    struct Acc {
+        files: usize,
+        bytes: u64,
+        dirty_files: usize,
+        commits: u32,
+        langs: HashMap<&'static str, usize>,
+        manifest: Option<&'static str>,
+    }
+
+    let mut accs: HashMap<String, Acc> = HashMap::new();
+    let mut file_to_module: HashMap<String, String> = HashMap::new();
+    let mut pkg_name_to_module: HashMap<String, String> = HashMap::new();
+
+    for (dir, manifest) in &root_manifests {
+        if let Some(name) = read_pkg_name(&workspace.path, dir) {
+            pkg_name_to_module.insert(name, dir.clone());
+        }
+        accs.insert(
+            dir.clone(),
+            Acc {
+                files: 0,
+                bytes: 0,
+                dirty_files: 0,
+                commits: 0,
+                langs: HashMap::new(),
+                manifest: *manifest,
+            },
+        );
+    }
+
+    for entry in &tree.entries {
+        let mod_id = assign_module(&entry.path, &sorted_roots);
+        file_to_module.insert(entry.path.clone(), mod_id.clone());
+        if let Some(acc) = accs.get_mut(&mod_id) {
+            acc.files += 1;
+            acc.bytes += entry.size.unwrap_or(0);
+            if entry.status.is_some() {
+                acc.dirty_files += 1;
+            }
+            acc.commits = acc.commits.saturating_add(entry.commits);
+            let lang = language_for(entry.extension.as_deref(), &entry.name);
+            *acc.langs.entry(lang).or_insert(0) += 1;
+        }
+    }
+
+    // Keep up to 26 largest/most-significant non-empty modules so the dependency
+    // graph stays crystal clear even on massive monorepos.
+    let mut ranked: Vec<(String, usize, u64)> = accs
+        .iter()
+        .filter(|(_, a)| a.files > 0)
+        .map(|(id, a)| (id.clone(), a.files, a.bytes))
+        .collect();
+    ranked.sort_by(|a, b| {
+        let a_root = a.0.is_empty();
+        let b_root = b.0.is_empty();
+        a_root.cmp(&b_root).then_with(|| b.2.cmp(&a.2)).then_with(|| b.1.cmp(&a.1))
+    });
+    const MAX_MODULES: usize = 26;
+    let kept_set: HashSet<String> = ranked
+        .iter()
+        .take(MAX_MODULES)
+        .map(|(id, _, _)| id.clone())
+        .collect();
+
+    // Scan source files (capped for speed) to extract real module->module import edges.
+    let mut edge_counts: HashMap<(String, String), (usize, Vec<String>)> = HashMap::new();
+    let mut scanned = 0usize;
+    const MAX_SCANNED_SOURCE_FILES: usize = 2_200;
+    const MAX_SOURCE_READ_BYTES: u64 = 96 * 1024;
+
+    for entry in &tree.entries {
+        if scanned >= MAX_SCANNED_SOURCE_FILES {
+            break;
+        }
+        let Some(ext) = entry.extension.as_deref() else {
+            continue;
+        };
+        if !is_source_ext(Some(ext)) {
+            continue;
+        }
+        if entry.size.unwrap_or(0) > MAX_SOURCE_READ_BYTES {
+            continue;
+        }
+        let Some(from_mod) = file_to_module.get(&entry.path) else {
+            continue;
+        };
+        if !kept_set.contains(from_mod) {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(workspace.path.join(&entry.path)) else {
+            continue;
+        };
+        scanned += 1;
+
+        let from_dir = entry
+            .path
+            .rsplit_once('/')
+            .map(|(d, _)| d)
+            .unwrap_or("");
+
+        for spec in extract_import_specs(ext, &content) {
+            let target_mod: Option<String> = if spec.starts_with('.') {
+                let resolved = normalize_rel_path(from_dir, &spec);
+                let m = assign_module(&resolved, &sorted_roots);
+                Some(m)
+            } else if let Some(rest) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
+                let candidate = if from_mod.is_empty() {
+                    format!("src/{rest}")
+                } else {
+                    format!("{from_mod}/src/{rest}")
+                };
+                Some(assign_module(&candidate, &sorted_roots))
+            } else if let Some(rest) = spec.strip_prefix("crate::") {
+                let first = rest.split("::").next().unwrap_or("");
+                if !first.is_empty() {
+                    let candidate = format!("src/{first}");
+                    Some(assign_module(&candidate, &sorted_roots))
+                } else {
+                    None
+                }
+            } else {
+                // Match workspace package names (e.g. `@sundream/audio` or `@sundream/audio/foo`)
+                pkg_name_to_module
+                    .iter()
+                    .find(|(pkg, _)| {
+                        spec == **pkg || spec.starts_with(&format!("{pkg}/"))
+                    })
+                    .map(|(_, m)| m.clone())
+                    .or_else(|| {
+                        let first = spec.split(['/', '.']).next().unwrap_or("");
+                        if sorted_roots.iter().any(|r| r == first) {
+                            Some(first.to_string())
+                        } else {
+                            None
+                        }
+                    })
+            };
+
+            let Some(to_mod) = target_mod else {
+                continue;
+            };
+            if to_mod == *from_mod || !kept_set.contains(&to_mod) {
+                continue;
+            }
+            let entry_edge = edge_counts
+                .entry((from_mod.clone(), to_mod))
+                .or_insert_with(|| (0, Vec::new()));
+            entry_edge.0 += 1;
+            if entry_edge.1.len() < 3 && !entry_edge.1.contains(&spec) {
+                entry_edge.1.push(spec);
+            }
+        }
+    }
+
+    let mut in_deg: HashMap<String, usize> = HashMap::new();
+    let mut out_deg: HashMap<String, usize> = HashMap::new();
+    let mut edges: Vec<ModuleEdge> = edge_counts
+        .into_iter()
+        .map(|((from, to), (weight, sample))| {
+            *out_deg.entry(from.clone()).or_insert(0) += 1;
+            *in_deg.entry(to.clone()).or_insert(0) += 1;
+            ModuleEdge {
+                from,
+                to,
+                weight,
+                sample,
+            }
+        })
+        .collect();
+    edges.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.from.cmp(&b.from)));
+    edges.truncate(120);
+
+    let mut modules: Vec<ModuleNode> = kept_set
+        .into_iter()
+        .filter_map(|id| {
+            let acc = accs.remove(&id)?;
+            let primary_lang = acc
+                .langs
+                .into_iter()
+                .max_by_key(|(_, c)| *c)
+                .map(|(l, _)| l.to_string())
+                .unwrap_or_else(|| "Plain text".to_string());
+            let label = if id.is_empty() {
+                format!("{} (root)", workspace.name)
+            } else {
+                id.clone()
+            };
+            Some(ModuleNode {
+                in_degree: *in_deg.get(&id).unwrap_or(&0),
+                out_degree: *out_deg.get(&id).unwrap_or(&0),
+                path: id.clone(),
+                id,
+                label,
+                files: acc.files,
+                bytes: acc.bytes,
+                dirty_files: acc.dirty_files,
+                commits: acc.commits,
+                primary_lang,
+                manifest: acc.manifest,
+            })
+        })
+        .collect();
+    modules.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.label.cmp(&b.label)));
+
+    Ok(ModulesResponse {
+        workspace: workspace.id.clone(),
+        name: workspace.name.clone(),
+        modules,
+        edges,
     })
 }
 
@@ -1300,6 +1802,7 @@ fn tree_entry(
     root: &Path,
     relative: PathBuf,
     statuses: &HashMap<PathBuf, &'static str>,
+    churn: &HashMap<String, u32>,
 ) -> Option<TreeEntry> {
     let path = relative.to_string_lossy().replace('\\', "/");
     let name = relative.file_name()?.to_string_lossy().into_owned();
@@ -1319,6 +1822,7 @@ fn tree_entry(
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_secs());
     let status = statuses.get(&relative).copied();
+    let commits = churn.get(&path).copied().unwrap_or(0);
     Some(TreeEntry {
         path,
         name,
@@ -1327,6 +1831,7 @@ fn tree_entry(
         size,
         modified,
         status,
+        commits,
     })
 }
 
@@ -1503,7 +2008,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("src/main.rs"), "fn main() {}").unwrap();
-        let entry = tree_entry(dir.path(), PathBuf::from("src/main.rs"), &HashMap::new()).unwrap();
+        let entry = tree_entry(
+            dir.path(),
+            PathBuf::from("src/main.rs"),
+            &HashMap::new(),
+            &HashMap::new(),
+        )
+        .unwrap();
         assert_eq!(entry.path, "src/main.rs");
         assert_eq!(entry.name, "main.rs");
         assert_eq!(entry.extension.as_deref(), Some("rs"));

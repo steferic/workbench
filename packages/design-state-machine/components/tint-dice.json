@@ -1,0 +1,597 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/tintkit.py",
+  "name": "tint-dice",
+  "description": "The Random button of a colour device: a die in quiet ink on the dark ground; cream under the pointer. The same machine as `device-dice`.",
+  "machine": {
+    "id": "icon-dice",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "off",
+        "states": {
+          "off": {
+            "on": {
+              "VALUE_ON": "on"
+            }
+          },
+          "on": {
+            "on": {
+              "VALUE_OFF": "off"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 20,
+    "h": 18
+  },
+  "slots": {},
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        20,
+        18
+      ],
+      "radius": "control"
+    },
+    "die": {
+      "kind": "box",
+      "rect": [
+        3.5,
+        2.5,
+        13,
+        13
+      ],
+      "radius": "control"
+    },
+    "pip0": {
+      "kind": "box",
+      "rect": [
+        5.75,
+        4.75,
+        2.5,
+        2.5
+      ],
+      "radius": 1
+    },
+    "pip1": {
+      "kind": "box",
+      "rect": [
+        11.75,
+        4.75,
+        2.5,
+        2.5
+      ],
+      "radius": 1
+    },
+    "pip2": {
+      "kind": "box",
+      "rect": [
+        8.75,
+        7.75,
+        2.5,
+        2.5
+      ],
+      "radius": 1
+    },
+    "pip3": {
+      "kind": "box",
+      "rect": [
+        5.75,
+        10.75,
+        2.5,
+        2.5
+      ],
+      "radius": 1
+    },
+    "pip4": {
+      "kind": "box",
+      "rect": [
+        11.75,
+        10.75,
+        2.5,
+        2.5
+      ],
+      "radius": 1
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 1
+    }
+  },
+  "look": [
+    {
+      "part": "die",
+      "set": {
+        "stroke": "tint.ink-quiet",
+        "width": 1.5
+      }
+    },
+    {
+      "part": "pip0",
+      "set": {
+        "fill": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "pip1",
+      "set": {
+        "fill": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "pip2",
+      "set": {
+        "fill": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "pip3",
+      "set": {
+        "fill": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "pip4",
+      "set": {
+        "fill": "tint.ink-quiet"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "die",
+      "set": {
+        "stroke": "tint.ink",
+        "width": 1.5
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "pip0",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "pip1",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "pip2",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "pip3",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "pip4",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "die",
+      "set": {
+        "stroke": "tint.ink",
+        "width": 1.5
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "pip0",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "pip1",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "pip2",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "pip3",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "pip4",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "die",
+      "set": {
+        "stroke": "tint.ink",
+        "width": 1.5
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "pip0",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "pip1",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "pip2",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "pip3",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "pip4",
+      "set": {
+        "fill": "tint.ink"
+      }
+    },
+    {
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      },
+      "when": "focus.focused"
+    },
+    {
+      "when": "availability.disabled",
+      "part": "die",
+      "set": {
+        "stroke": "state.inactive",
+        "width": 1.5
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "pip0",
+      "set": {
+        "fill": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "pip1",
+      "set": {
+        "fill": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "pip2",
+      "set": {
+        "fill": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "pip3",
+      "set": {
+        "fill": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "pip4",
+      "set": {
+        "fill": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "die",
+      "token": "hover"
+    },
+    {
+      "part": "pip0",
+      "token": "hover"
+    },
+    {
+      "part": "pip1",
+      "token": "hover"
+    },
+    {
+      "part": "pip2",
+      "token": "hover"
+    },
+    {
+      "part": "pip3",
+      "token": "hover"
+    },
+    {
+      "part": "pip4",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "die",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "pip0",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "pip1",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "pip2",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "pip3",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "pip4",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "die",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "pip0",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "pip1",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "pip2",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "pip3",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "pip4",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "toggle",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": [],
+  "surround": "tint.ground",
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "A die in quiet ink.",
+      "state": [
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The die turns cream.",
+      "state": [
+        "interaction.hover"
+      ]
+    }
+  ]
+}

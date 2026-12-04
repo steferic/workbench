@@ -1,0 +1,9 @@
+{
+  "description": "From load to ready. The host sends READY when the device and the Live API are ready, and FAULT when a dependency is missing, for example a native external or a file.",
+  "initial": "loading",
+  "states": {
+    "loading": { "on": { "READY": "ready", "FAULT": "fault" } },
+    "ready":   { "on": { "FAULT": "fault" } },
+    "fault":   { "on": { "RECOVER": "ready" }, "tags": ["alert"] }
+  }
+}

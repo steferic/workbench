@@ -1,0 +1,116 @@
+{
+  "schema": "dsm-roles-v1",
+  "description": "Semantic colour roles. A role names a job, not a colour. Each adapter binds a role to its platform (a Live theme role in Max, a CSS variable on the web). `fallback` is the palette an adapter uses when its platform supplies no colour. This file holds the base roles that any product needs. A kit adds its own roles (kits/audio-device/roles.json), and a project can add or replace roles (.dsm/project.json, vocabulary).",
+  "roles": {
+    "surface.device": {
+      "use": "The body behind all controls",
+      "fallback": "#17191B"
+    },
+    "surface.frame": {
+      "use": "The frame of a device, as Live draws it: the title bar, the row of tabs and the gaps between the sections. It is a little lighter than a section (Live's SurfaceHighlight)",
+      "fallback": "#3A3F43"
+    },
+    "surface.section": {
+      "use": "Level 1: a section of the device (a column, a strip, a panel) on the device body",
+      "fallback": "#1E2225"
+    },
+    "surface.group": {
+      "use": "Level 2: a group inset in a section (a darker well for a few related controls)",
+      "fallback": "#14171A"
+    },
+    "surface.raised": {
+      "use": "An active control body or an editor surface",
+      "fallback": "#222629"
+    },
+    "line.surface": {
+      "use": "Divisions on the device body",
+      "fallback": "#353C40"
+    },
+    "line.control": {
+      "use": "A boundary that identifies a control",
+      "fallback": "#768186"
+    },
+    "line.focus": {
+      "use": "The keyboard or selection focus frame",
+      "fallback": "#A3ADAF"
+    },
+    "text.surface": {
+      "use": "Labels and values on the device body",
+      "fallback": "#E0E0E0"
+    },
+    "text.surface-quiet": {
+      "use": "Secondary text on the device body",
+      "fallback": "#A3ADAF"
+    },
+    "state.on": {
+      "use": "The body of a control in its on state",
+      "fallback": "#E8B86D"
+    },
+    "state.alert": {
+      "use": "A fault the user can act on; always with a message",
+      "fallback": "#EE8F83"
+    },
+    "state.inactive": {
+      "use": "Every trace and readout while the device is off",
+      "fallback": "#8C8C8C"
+    },
+    "shadow.highlight": {
+      "use": "The light edge of a raised or sunken shape (elevation), on the side of the light, at the top left",
+      "fallback": "#2B3035"
+    },
+    "shadow.drop": {
+      "use": "The dark edge of a raised or sunken shape (elevation), away from the light, at the bottom right",
+      "fallback": "#0A0B0C"
+    }
+  },
+  "contrast": [
+    {
+      "fg": "text.surface",
+      "bg": "surface.device",
+      "min": 4.5,
+      "use": "labels on the body"
+    },
+    {
+      "fg": "text.surface-quiet",
+      "bg": "surface.device",
+      "min": 4.5,
+      "use": "secondary text on the body"
+    },
+    {
+      "fg": "text.surface",
+      "bg": "surface.frame",
+      "min": 4.5,
+      "use": "the title and tab labels on the frame"
+    },
+    {
+      "fg": "text.surface",
+      "bg": "surface.section",
+      "min": 4.5,
+      "use": "labels in a section"
+    },
+    {
+      "fg": "text.surface-quiet",
+      "bg": "surface.section",
+      "min": 4.5,
+      "use": "secondary text in a section"
+    },
+    {
+      "fg": "text.surface",
+      "bg": "surface.group",
+      "min": 4.5,
+      "use": "labels in a group"
+    },
+    {
+      "fg": "line.control",
+      "bg": "surface.device",
+      "min": 3.0,
+      "use": "control boundary"
+    },
+    {
+      "fg": "line.focus",
+      "bg": "surface.device",
+      "min": 3.0,
+      "use": "focus frame"
+    }
+  ]
+}

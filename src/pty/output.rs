@@ -23,6 +23,8 @@ impl TerminalOutput {
             detector: Detector {
                 event: None,
                 reported_status: None,
+                reported_resume: None,
+                resume_secret: None,
                 strip_alt_screen,
             },
         }
@@ -30,6 +32,10 @@ impl TerminalOutput {
 
     pub fn reported_status(&self) -> Option<crate::agent_status::AgentStatus> {
         self.detector.reported_status.clone()
+    }
+
+    pub fn reported_resume(&self) -> Option<crate::resume::ResumeHint> {
+        self.detector.reported_resume.clone()
     }
 
     pub fn screen(&self) -> &vt100::Screen {
@@ -100,6 +106,7 @@ impl TerminalOutput {
                     Query::Primary => output.replies.extend_from_slice(b"\x1b[?6c"),
                     Query::Secondary => output.replies.extend_from_slice(b"\x1b[>0;0;0c"),
                     Query::ProgramStatus => output.replies.extend_from_slice(b"\x1b]7501;?\x1b\\"),
+                    Query::ProgramResume => output.replies.extend_from_slice(b"\x1b]7577;?\x1b\\"),
                 }
             }
         }
@@ -115,6 +122,7 @@ enum Query {
     Primary,
     Secondary,
     ProgramStatus,
+    ProgramResume,
 }
 enum Event {
     Query(Query),
@@ -125,11 +133,14 @@ struct Detector {
     event: Option<Event>,
     strip_alt_screen: bool,
     reported_status: Option<crate::agent_status::AgentStatus>,
+    reported_resume: Option<crate::resume::ResumeHint>,
+    resume_secret: Option<Vec<u8>>,
 }
 
 impl Perform for Detector {
     fn osc_dispatch(&mut self, params: &[&[u8]], _: bool) {
         use crate::agent_status::{Activity, OscStatus};
+        use crate::resume::OscResume;
         match params {
             [b"7501", b"?"] => self.event = Some(Event::Query(Query::ProgramStatus)),
             [b"7501", payload] => match crate::agent_status::from_osc(payload) {
@@ -137,12 +148,21 @@ impl Perform for Detector {
                 Some(OscStatus::Clear) => self.reported_status = None,
                 None => {}
             },
-            [b"133", b"A", ..]
+            [b"7577", b"?"] => self.event = Some(Event::Query(Query::ProgramResume)),
+            [b"7577", payload] => {
+                match crate::resume::from_osc(payload, self.resume_secret.as_deref()) {
+                    Some(OscResume::Report(hint)) => self.reported_resume = Some(hint),
+                    Some(OscResume::Clear) => self.reported_resume = None,
+                    None => {}
+                }
+            }
+            [b"133", b"A", ..] => {
                 if self.reported_status.as_ref().is_some_and(|s| {
                     matches!(s.activity, Activity::Working | Activity::NeedsAttention(_))
-                }) =>
-            {
-                self.reported_status = None
+                }) {
+                    self.reported_status = None;
+                }
+                self.reported_resume = None;
             }
             _ => {}
         }

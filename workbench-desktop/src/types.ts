@@ -97,6 +97,7 @@ export interface SessionDto {
   worktree_path: string | null;
   worktree_branch: string | null;
   start_command: string | null;
+  resume_command?: string | null;
   memory_mb: number | null;
   memory_over: boolean;
   has_live_pty: boolean;
@@ -265,4 +266,63 @@ export interface DesktopSnapshot {
 export interface DaemonEvent {
   event: string;
   data: Record<string, unknown>;
+}
+
+export interface ThreadMessage {
+  role: "you" | "agent" | "tool" | string;
+  text: string;
+  at?: string | null;
+}
+
+export interface SessionThreadResponse {
+  source: "journal" | "terminal" | string;
+  messages: ThreadMessage[];
+  tail: string[];
+  prompt: RemotePrompt | null;
+  media: MediaDto[];
+}
+
+export interface DiffLineDto {
+  kind: "ctx" | "add" | "del";
+  old_line: number | null;
+  new_line: number | null;
+  text: string;
+}
+
+export interface DiffHunkDto {
+  header: string;
+  old_start: number;
+  new_start: number;
+  lines: DiffLineDto[];
+}
+
+export interface DiffFileDto {
+  path: string;
+  status: string;
+  insertions: number;
+  deletions: number;
+  binary: boolean;
+  large?: boolean;
+  truncated?: boolean;
+  total_lines?: number;
+  hunks: DiffHunkDto[];
+}
+
+export interface SessionDiffDto {
+  dir: string;
+  branch: string | null;
+  base_branch: string | null;
+  mode: "working" | "branch" | string;
+  total_insertions: number;
+  total_deletions: number;
+  files: DiffFileDto[];
+}
+
+export interface StagedReviewComment {
+  id: string;
+  path: string;
+  line_start: number;
+  line_end?: number;
+  snippet?: string;
+  comment: string;
 }

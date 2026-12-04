@@ -1,0 +1,1 @@
+{"invariants":[{"never":["power.bypassed","learn.learning"],"why":"MAP.TOGGLE is guarded on power.on, and BYPASS ends the mapping."}],"ignore":[],"still":[]}

@@ -1,0 +1,11 @@
+{
+  "schema": "dsm-project-v2",
+  "adapter": "web",
+  "components": "components",
+  "systems": "design-systems",
+  "assets": "assets",
+  "vocabulary": {
+    "scale": "tokens/scale.json",
+    "themes": "tokens/themes"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "description": "Whether anyone can see the device. The view can be hidden (another track, a closed window) or folded by the host. The device draws only when it is shown AND open; the engine never stops for this.",
+  "type": "parallel",
+  "states": {
+    "view": {
+      "initial": "shown",
+      "states": {
+        "shown":  { "on": { "VIEW_HIDDEN": "hidden" } },
+        "hidden": { "on": { "VIEW_SHOWN": "shown" }, "tags": ["unseen"] }
+      }
+    },
+    "fold": {
+      "initial": "open",
+      "states": {
+        "open":   { "on": { "FOLD": "folded" } },
+        "folded": { "on": { "UNFOLD": "open" }, "tags": ["unseen"] }
+      }
+    }
+  }
+}

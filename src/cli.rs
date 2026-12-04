@@ -1162,6 +1162,203 @@ pub fn cmd_ask_remote(
     std::process::exit(EXIT_TIMEOUT);
 }
 
+/// `workbench capture [target] [--format text|vt] [--unwrap] [--trim] [--lines N] [--json]`
+pub fn cmd_capture(
+    target: Option<String>,
+    format: String,
+    unwrap: bool,
+    trim: bool,
+    lines: Option<usize>,
+    json_out: bool,
+) -> Result<()> {
+    let resolved_target = target.or_else(|| std::env::var(comms::ENV_SESSION).ok());
+    let val = crate::daemon::call_daemon_cmd(
+        "session.capture",
+        serde_json::json!({
+            "target": resolved_target,
+            "format": format,
+            "unwrap": unwrap,
+            "trim": trim,
+            "lines": lines,
+        }),
+        Duration::from_secs(5),
+    )?;
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&val)?);
+    } else if let Some(content) = val.get("content").and_then(serde_json::Value::as_str) {
+        print!("{content}");
+        if !content.is_empty() && !content.ends_with('\n') {
+            println!();
+        }
+    }
+    Ok(())
+}
+
+/// `workbench type <target> <text> [--enter] [--bracketed] [--json]`
+pub fn cmd_type(
+    target: String,
+    text: String,
+    enter: bool,
+    bracketed: bool,
+    json_out: bool,
+) -> Result<()> {
+    let val = crate::daemon::call_daemon_cmd(
+        "session.send",
+        serde_json::json!({
+            "target": target,
+            "text": text,
+            "enter": enter,
+            "bracketed": bracketed,
+        }),
+        Duration::from_secs(5),
+    )?;
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&val)?);
+    } else {
+        let bytes = val.get("bytes").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        println!("sent {bytes} bytes to {target}");
+    }
+    Ok(())
+}
+
+/// `workbench run [--split right|below] [--wait] [--timeout N] [--cwd DIR] [--name NAME] [--json] -- <cmd...>`
+pub fn cmd_run(
+    split: Option<String>,
+    wait: bool,
+    timeout_secs: u64,
+    cwd: Option<PathBuf>,
+    name: Option<String>,
+    json_out: bool,
+    command: Vec<String>,
+) -> Result<()> {
+    let raw_cmd = if command.len() == 1 {
+        command[0].clone()
+    } else {
+        command
+            .iter()
+            .map(|arg| crate::resume::shell_quote(arg))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    let workdir = match cwd {
+        Some(dir) => dir,
+        None => std::env::current_dir()?,
+    };
+
+    let sentinel_path = wait.then(|| {
+        std::env::temp_dir().join(format!("workbench-run-{}.exit", uuid::Uuid::new_v4()))
+    });
+
+    let effective_cmd = if let Some(ref sentinel) = sentinel_path {
+        let quoted = crate::resume::shell_quote(&sentinel.display().to_string());
+        format!("( {raw_cmd} ); __wb_ec=$?; printf '%s\\n' \"$__wb_ec\" > {quoted}")
+    } else {
+        raw_cmd.clone()
+    };
+
+    let val = crate::daemon::call_daemon_cmd(
+        "session.run",
+        serde_json::json!({
+            "command": effective_cmd,
+            "split": split,
+            "cwd": workdir.display().to_string(),
+            "name": name,
+        }),
+        Duration::from_secs(5),
+    )?;
+
+    let session_id = val
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let short_id = val
+        .get("short_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+
+    if !wait {
+        if json_out {
+            println!("{}", serde_json::to_string_pretty(&val)?);
+        } else {
+            println!("started `{raw_cmd}` in terminal {short_id} ({session_id})");
+        }
+        return Ok(());
+    }
+
+    let sentinel = sentinel_path.expect("sentinel present when wait=true");
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let mut exit_code: Option<i32> = None;
+
+    while Instant::now() < deadline {
+        if let Ok(raw) = std::fs::read_to_string(&sentinel) {
+            if let Ok(code) = raw.trim().parse::<i32>() {
+                exit_code = Some(code);
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_file(&sentinel);
+
+    let captured = crate::daemon::call_daemon_cmd(
+        "session.capture",
+        serde_json::json!({
+            "session_id": session_id,
+            "format": "text",
+            "trim": true,
+        }),
+        Duration::from_secs(5),
+    )
+    .ok()
+    .and_then(|v| v.get("content").and_then(serde_json::Value::as_str).map(str::to_string))
+    .unwrap_or_default();
+
+    let Some(code) = exit_code else {
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "session_id": session_id,
+                    "short_id": short_id,
+                    "timed_out": true,
+                    "output": captured,
+                }))?
+            );
+        } else {
+            eprintln!("command timed out after {timeout_secs}s in terminal {short_id}");
+            if !captured.is_empty() {
+                println!("{captured}");
+            }
+        }
+        std::process::exit(EXIT_TIMEOUT);
+    };
+
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "session_id": session_id,
+                "short_id": short_id,
+                "exit_code": code,
+                "output": captured,
+            }))?
+        );
+    } else if !captured.is_empty() {
+        print!("{captured}");
+        if !captured.ends_with('\n') {
+            println!();
+        }
+    }
+
+    if code != 0 {
+        std::process::exit(code);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod jobs_tests {
     use super::*;

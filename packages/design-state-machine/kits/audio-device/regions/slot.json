@@ -1,0 +1,45 @@
+{
+  "description": "One mapping slot. MAP starts to learn a target; CANCEL goes back to the state before learning; a mapped target that the host removes becomes unavailable, and the slot keeps its name so the user can see what was lost. compose() gives each slot its own events and makes learning exclusive across slots. RESTORE and RESTORE_MISSING bring back a saved map when the device loads, without a learn: to mapped when the saved target still exists, to unavailable when it does not.",
+  "initial": "stable",
+  "states": {
+    "stable": {
+      "initial": "unmapped",
+      "on": {
+        "MAP": "learning",
+        "CLEAR": ".unmapped",
+        "RESTORE": ".mapped",
+        "RESTORE_MISSING": ".unavailable"
+      },
+      "states": {
+        "unmapped": {},
+        "mapped": {
+          "on": {
+            "TARGET_REMOVED": "unavailable"
+          }
+        },
+        "unavailable": {
+          "on": {
+            "TARGET_RESTORED": "mapped"
+          },
+          "tags": [
+            "alert"
+          ]
+        },
+        "last": {
+          "type": "history"
+        }
+      }
+    },
+    "learning": {
+      "tags": [
+        "waiting"
+      ],
+      "on": {
+        "SELECT": "stable.mapped",
+        "CANCEL": "stable.last",
+        "CLEAR": "stable.unmapped",
+        "MAP": "stable.last"
+      }
+    }
+  }
+}

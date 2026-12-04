@@ -1,0 +1,14 @@
+{
+  "schema": "dsm-visual-pattern-v1",
+  "id": "particles",
+  "name": "Particle cloud",
+  "description": "A stable cloud of points turns in depth without random jumps.",
+  "renderer": "particles",
+  "role": "signal.primary",
+  "params": {
+    "speed": 0.35,
+    "amount": 0.55,
+    "spread": 0.65,
+    "detail": 8
+  }
+}

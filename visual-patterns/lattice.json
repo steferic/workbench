@@ -1,0 +1,14 @@
+{
+  "schema": "dsm-visual-pattern-v1",
+  "id": "lattice",
+  "name": "Voxel lattice",
+  "description": "A fixed lattice of cubes breathes with smooth changes of scale.",
+  "renderer": "lattice",
+  "role": "signal.primary",
+  "params": {
+    "speed": 0.35,
+    "amount": 0.55,
+    "spread": 0.65,
+    "detail": 8
+  }
+}

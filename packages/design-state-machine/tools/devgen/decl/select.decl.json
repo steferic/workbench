@@ -1,0 +1,85 @@
+{
+ "invariants": [
+  {
+   "never": [
+    "availability.disabled",
+    "interaction.hover"
+   ],
+   "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+  },
+  {
+   "never": [
+    "availability.disabled",
+    "focus.focused"
+   ],
+   "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+  },
+  {
+   "never": [
+    "availability.disabled",
+    "popup.open"
+   ],
+   "why": "POINTER_DOWN and KEY_OPEN are guarded on enabled, and DISABLE closes the popup."
+  },
+  {
+   "never": [
+    "popup.open",
+    "focus.blurred"
+   ],
+   "why": "An open popup always has focus: POINTER_DOWN focuses the component as it opens, and BLUR closes the popup."
+  },
+  {
+   "never": [
+    "popup.closed",
+    "highlight.item"
+   ],
+   "why": "A highlight exists only in an open list: ITEM_ENTER and KEY_NEXT are guarded on popup.open, and every close resets the highlight."
+  }
+ ],
+ "ignore": [
+  {
+   "event": "ITEM_CLICK",
+   "when": "highlight.none",
+   "why": "There is no highlighted item to choose. The adapter sends ITEM_ENTER before ITEM_CLICK."
+  },
+  {
+   "event": "KEY_CHOOSE",
+   "when": "highlight.none",
+   "why": "There is no highlighted item to choose. The adapter sends ITEM_ENTER before ITEM_CLICK."
+  },
+  {
+   "event": "SEARCH",
+   "when": "popup.closed",
+   "why": "Typing in a closed popup does not search. The list must be open."
+  },
+  {
+   "event": "SEARCH_CLEAR",
+   "when": "popup.closed",
+   "why": "Typing in a closed popup does not search. The list must be open."
+  }
+ ],
+ "still": [
+  {
+   "from": "popup.open",
+   "to": "popup.closed",
+   "why": "A popup that closes must not linger over the next control."
+  },
+  {
+   "event": "VALUE_SET",
+   "why": "The text swaps at once: a fade between two words would show both."
+  },
+  {
+   "event": "VALUE_CLEAR",
+   "why": "The text swaps at once: a fade between two words would show both."
+  },
+  {
+   "to": "popup.open.searching",
+   "why": "The typed query replaces the value text at once."
+  },
+  {
+   "from": "popup.open.searching",
+   "to": "popup.open.browsing",
+   "why": "The value text returns at once when the query is empty."
+  }
+ ]
+}

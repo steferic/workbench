@@ -1,0 +1,474 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "neu-icon-info",
+  "description": "The info icon of a camera node: a circle and an i, drawn as shapes in a 14 x 14 box. In the neumorphic style it is bare (no shadow, no fill): a thin dark grey line that turns orange-red under a press. Same machine, intents and keys as `icon-button`.",
+  "machine": {
+    "id": "neu-icon-info",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "off",
+        "states": {
+          "off": {
+            "on": {
+              "VALUE_ON": "on"
+            }
+          },
+          "on": {
+            "on": {
+              "VALUE_OFF": "off"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 20,
+    "h": 18
+  },
+  "slots": {},
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        20,
+        18
+      ],
+      "radius": 3
+    },
+    "ring1": {
+      "kind": "arc",
+      "center": [
+        10,
+        9
+      ],
+      "r": 6.5,
+      "start": 0,
+      "sweep": 0.999
+    },
+    "stem": {
+      "kind": "path",
+      "points": [
+        [
+          10,
+          8.5
+        ],
+        [
+          10,
+          12
+        ]
+      ]
+    },
+    "dot": {
+      "kind": "path",
+      "points": [
+        [
+          10,
+          5.8
+        ],
+        [
+          10.01,
+          5.8
+        ]
+      ]
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 1
+    }
+  },
+  "look": [
+    {
+      "part": "ring1",
+      "set": {
+        "stroke": "text.surface",
+        "width": 1.3
+      }
+    },
+    {
+      "part": "stem",
+      "set": {
+        "stroke": "text.surface",
+        "width": 1.3
+      }
+    },
+    {
+      "part": "dot",
+      "set": {
+        "stroke": "text.surface",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "ring1",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "stem",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "dot",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "ring1",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "stem",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "dot",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "ring1",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "stem",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "dot",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.3
+      }
+    },
+    {
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      },
+      "when": "focus.focused"
+    },
+    {
+      "when": "availability.disabled",
+      "part": "ring1",
+      "set": {
+        "stroke": "state.inactive",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "stem",
+      "set": {
+        "stroke": "state.inactive",
+        "width": 1.3
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "dot",
+      "set": {
+        "stroke": "state.inactive",
+        "width": 1.3
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "ring1",
+      "token": "hover"
+    },
+    {
+      "part": "stem",
+      "token": "hover"
+    },
+    {
+      "part": "dot",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "ring1",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "stem",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "dot",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "ring1",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "stem",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "dot",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "toggle",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Off",
+      "why": "Outlined, in the accent colour.",
+      "state": [
+        "value.off",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "On",
+      "why": "Filled with the accent colour, the label in the display colour.",
+      "state": [
+        "value.on",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the icon.",
+      "state": [
+        "interaction.hover",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Pressed",
+      "why": "The pointer is down.",
+      "state": [
+        "interaction.pressed",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "value.off",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled, on",
+      "why": "The device is off; a icon still shows its value.",
+      "state": [
+        "availability.disabled",
+        "value.on"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": [],
+  "theme": "neumorphic"
+}

@@ -127,6 +127,7 @@ pub async fn bind_and_spawn(
 
     let app = Router::new()
         .route("/health", get(health_handler))
+        .route("/api/cmd", post(cmd_handler).options(options_handler))
         .route("/api/workspace", post(register_workspace_handler).options(options_handler))
         .route("/api/shutdown", post(shutdown_handler).options(options_handler))
         .route("/api/media/{id}", get(media_handler))
@@ -154,6 +155,44 @@ async fn health_handler(headers: HeaderMap) -> Response {
         "version": env!("CARGO_PKG_VERSION"),
     }));
     with_cors(&headers, body.into_response())
+}
+
+#[derive(Deserialize)]
+struct CmdBody {
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+async fn cmd_handler(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+    Json(body): Json<CmdBody>,
+) -> Response {
+    if !check_auth(&headers, &query, &state.token) {
+        return with_cors(&headers, StatusCode::UNAUTHORIZED.into_response());
+    }
+    let (tx, rx) = oneshot::channel();
+    if state
+        .req_tx
+        .send(DaemonRequest::Command {
+            method: body.method,
+            params: body.params,
+            reply: tx,
+        })
+        .is_err()
+    {
+        return with_cors(&headers, StatusCode::SERVICE_UNAVAILABLE.into_response());
+    }
+    match rx.await {
+        Ok(Ok(val)) => with_cors(&headers, Json(val).into_response()),
+        Ok(Err(err)) => with_cors(
+            &headers,
+            (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
+        ),
+        Err(_) => with_cors(&headers, StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+    }
 }
 
 #[derive(Deserialize)]

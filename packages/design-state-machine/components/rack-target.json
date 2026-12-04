@@ -1,0 +1,190 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "rack-target",
+  "surround": "surface.group",
+  "description": "One control that a macro turns: its name, and under it the value that it takes when the macro is at 0 (min) and at 1 (max), and a remove button. A max below the min runs the control backwards. For a choice, the ends are option names; for a switch, Off and On. The two numbers and the button are widgets of their own.",
+  "machine": {
+    "id": "rack-target",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 95,
+    "h": 23
+  },
+  "slots": {
+    "label": "Block Size"
+  },
+  "parts": {
+    "group": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        95,
+        23
+      ],
+      "radius": 2
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        1,
+        0,
+        93,
+        9
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 8,
+      "on": "group"
+    },
+    "min": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        0,
+        9
+      ],
+      "size": [
+        38,
+        14
+      ],
+      "slots": {
+        "value": "0.00"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "max": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        40,
+        9
+      ],
+      "size": [
+        38,
+        14
+      ],
+      "slots": {
+        "value": "1.00"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "remove": {
+      "kind": "child",
+      "component": "icon-button",
+      "at": [
+        80,
+        9
+      ],
+      "size": [
+        14,
+        14
+      ],
+      "slots": {
+        "label": "×"
+      },
+      "bind": [
+        {
+          "when": [
+            "availability.disabled"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "group",
+      "set": {
+        "fill": "surface.group"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Enabled",
+      "why": "The name of the control, and the two ends of its range.",
+      "state": [
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The rack is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

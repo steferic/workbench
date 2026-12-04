@@ -1,4 +1,5 @@
 mod api_key;
+pub mod emulator;
 mod manager;
 pub mod memory;
 mod output;

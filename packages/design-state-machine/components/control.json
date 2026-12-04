@@ -1,0 +1,476 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "control",
+  "description": "Any control that a pointer or a keyboard can edit: a dial, a number field, a slider. The parameter owns the value; this machine owns only the interaction.",
+  "machine": {
+    "id": "control",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "drag",
+              "DISABLE": "rest"
+            }
+          },
+          "drag": {
+            "on": {
+              "POINTER_UP": "hover",
+              "CANCEL": "hover",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ADJUST": {
+                "actions": "gesture",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "entry.idle"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "entry": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "TEXT_ENTRY": {
+                "target": "editing",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "focus.focused"
+                  }
+                }
+              }
+            }
+          },
+          "editing": {
+            "on": {
+              "COMMIT": "idle",
+              "CANCEL": "idle",
+              "BLUR": "idle",
+              "DISABLE": "idle"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 176,
+    "h": 44
+  },
+  "slots": {
+    "label": "Cutoff",
+    "value": "440 Hz"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        176,
+        44
+      ],
+      "radius": "control",
+      "boundary": true
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        8,
+        5,
+        160,
+        12
+      ],
+      "align": "left",
+      "type": "caption",
+      "on": "body"
+    },
+    "value": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        8,
+        22,
+        160,
+        16
+      ],
+      "align": "left",
+      "type": "value",
+      "on": "body"
+    },
+    "focus": {
+      "kind": "ring",
+      "around": "body",
+      "outset": 3
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.display",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "part": "value",
+      "set": {
+        "text": "text.display"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "body",
+      "set": {
+        "stroke": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "body",
+      "set": {
+        "stroke": "signal.secondary"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "label",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "focus",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "entry.editing",
+      "part": "body",
+      "set": {
+        "fill": "surface.raised"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "body",
+      "set": {
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "value",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "to": "interaction.hover",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "from": "interaction.hover",
+      "to": "interaction.rest",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "to": "interaction.drag",
+      "part": "body",
+      "token": "snap"
+    },
+    {
+      "to": "focus.focused",
+      "part": "focus",
+      "token": "settle"
+    },
+    {
+      "from": "focus.focused",
+      "to": "focus.blurred",
+      "part": "focus",
+      "token": "settle"
+    },
+    {
+      "to": "interaction.drag",
+      "part": "label",
+      "token": "snap"
+    },
+    {
+      "from": "interaction.drag",
+      "to": "interaction.hover",
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "intents": [
+    {
+      "name": "adjust",
+      "pointer": [
+        "POINTER_DOWN"
+      ],
+      "keyboard": [
+        "KEY_ADJUST"
+      ]
+    },
+    {
+      "name": "edit",
+      "pointer": [
+        "TEXT_ENTRY"
+      ],
+      "keyboard": [
+        "TEXT_ENTRY"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "ArrowUp",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowLeft",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowRight",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "Enter",
+      "event": "TEXT_ENTRY",
+      "when": "entry.idle"
+    },
+    {
+      "key": "Enter",
+      "event": "COMMIT",
+      "when": "entry.editing"
+    },
+    {
+      "key": "Escape",
+      "event": "CANCEL"
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "entry.editing",
+        "focus.blurred"
+      ],
+      "why": "Text entry needs focus: TEXT_ENTRY is guarded on focus.focused, and BLUR ends the entry."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.drag"
+      ],
+      "why": "DISABLE sends drag back to rest, and a disabled control cannot start a drag."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "availability.disabled",
+      "why": "There is no drag and no text entry to cancel."
+    },
+    {
+      "event": "CANCEL",
+      "when": [
+        "entry.idle",
+        "interaction.rest"
+      ],
+      "why": "There is no drag and no text entry to cancel."
+    },
+    {
+      "event": "KEY_ADJUST",
+      "when": "focus.blurred",
+      "why": "A key acts only on the component that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.drag",
+      "why": "The pointer is already over the component."
+    },
+    {
+      "event": "POINTER_LEAVE",
+      "when": "interaction.drag",
+      "why": "A drag continues outside the component until the pointer is released."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": [
+    {
+      "to": "entry.editing",
+      "why": "The editor surface must open at once. A fade would delay the first key press."
+    },
+    {
+      "from": "entry.editing",
+      "to": "entry.idle",
+      "why": "The editor closes at once, as it opened."
+    }
+  ],
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "The default look.",
+      "state": [
+        "interaction.rest",
+        "entry.idle",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over it.",
+      "state": [
+        "interaction.hover"
+      ]
+    },
+    {
+      "name": "Dragging",
+      "why": "A drag edits the value.",
+      "state": [
+        "interaction.drag"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "entry.idle",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Typing a value",
+      "why": "Text entry is open.",
+      "state": [
+        "entry.editing"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "It cannot be edited.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ]
+}

@@ -22,6 +22,7 @@ interface CommandPaletteProps {
   onOpenSettings: () => void;
   onOpenParallel: () => void;
   onOpenCanvas: (wsId: string) => void;
+  onTogglePreview: () => void;
   onToggleSplit: () => void;
   onToggleInspector: () => void;
 }
@@ -37,6 +38,7 @@ export function CommandPalette({
   onOpenSettings,
   onOpenParallel,
   onOpenCanvas,
+  onTogglePreview,
   onToggleSplit,
   onToggleInspector,
 }: CommandPaletteProps) {
@@ -74,6 +76,13 @@ export function CommandPalette({
         category: "Actions",
         icon: "action",
         run: onOpenParallel,
+      },
+      {
+        id: "toggle-preview",
+        label: "Toggle Live Dev-Server Preview Pane",
+        category: "Views",
+        icon: "action",
+        run: onTogglePreview,
       },
       {
         id: "toggle-split",
@@ -138,6 +147,7 @@ export function CommandPalette({
     onOpenSettings,
     onOpenParallel,
     onOpenCanvas,
+    onTogglePreview,
     onToggleSplit,
     onToggleInspector,
     onSelectWorkspace,
@@ -178,15 +188,11 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/50 backdrop-blur-[1px]"
+      className="wb-backdrop fixed inset-0 z-50 flex items-start justify-center pt-20"
       onMouseDown={onClose}
     >
       <div
-        className="w-[560px] max-w-[92vw] rounded-xl border shadow-2xl overflow-hidden"
-        style={{
-          backgroundColor: "var(--wb-surface)",
-          borderColor: "var(--wb-border-focused)",
-        }}
+        className="wb-modal w-[560px] max-w-[92vw] rounded-xl border overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div

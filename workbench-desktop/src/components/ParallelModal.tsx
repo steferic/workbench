@@ -47,16 +47,12 @@ export function ParallelModal({ open, snapshot, onClose }: ParallelModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+      className="wb-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       onMouseDown={onClose}
     >
       <form
         onSubmit={(e) => void submit(e)}
-        className="w-[540px] max-w-[94vw] rounded-xl border shadow-2xl overflow-hidden"
-        style={{
-          backgroundColor: "var(--wb-surface)",
-          borderColor: "var(--wb-border-focused)",
-        }}
+        className="wb-modal w-[540px] max-w-[94vw] rounded-xl border overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div

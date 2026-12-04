@@ -1,0 +1,229 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "microdrama",
+  "category": "page",
+  "size": {
+    "w": 1440,
+    "h": 4856
+  },
+  "surround": "surface.device",
+  "machine": {
+    "id": "microdrama",
+    "initial": "ready",
+    "states": {
+      "ready": {}
+    }
+  },
+  "slots": {
+    "kicker": "01 / LIVE APP WALKTHROUGH · 20 OCT 2026",
+    "title": "A consistent cast. A 30–90s microdrama.",
+    "intro": "Cinema Studio 4.0 → reusable elements → timed scenes → review clips → finish in an external editor. Screenshots show the signed-in app.\nGeneration, continuity quality and final video export were not tested: the account showed all credits used.",
+    "sources": "Observed routes: higgsfield.ai/generate · higgsfield.ai/generate/elements · higgsfield.ai/katana. Live app controls were inspected on 20 Oct 2026. No uploads or paid generations were\nmade."
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        1440,
+        4856
+      ],
+      "radius": "none",
+      "boundary": true
+    },
+    "kicker": {
+      "kind": "text",
+      "slot": "kicker",
+      "rect": [
+        56,
+        56,
+        1328,
+        24
+      ],
+      "type": "kicker",
+      "on": "body",
+      "font": "Arial Black, Arial, sans-serif"
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        56,
+        98,
+        1328,
+        67
+      ],
+      "type": "document",
+      "on": "body",
+      "font": "Arial Black, Arial, sans-serif"
+    },
+    "intro": {
+      "kind": "text",
+      "slot": "intro",
+      "rect": [
+        56,
+        185,
+        1328,
+        58
+      ],
+      "type": "body",
+      "on": "body"
+    },
+    "step-1": {
+      "kind": "child",
+      "component": "microdrama-step-1",
+      "at": [
+        56,
+        287
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-2": {
+      "kind": "child",
+      "component": "microdrama-step-2",
+      "at": [
+        56,
+        877
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-3": {
+      "kind": "child",
+      "component": "microdrama-step-3",
+      "at": [
+        56,
+        1467
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-4": {
+      "kind": "child",
+      "component": "microdrama-step-4",
+      "at": [
+        56,
+        2057
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-5": {
+      "kind": "child",
+      "component": "microdrama-step-5",
+      "at": [
+        56,
+        2647
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-6": {
+      "kind": "child",
+      "component": "microdrama-step-6",
+      "at": [
+        56,
+        3237
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "step-7": {
+      "kind": "child",
+      "component": "microdrama-step-7",
+      "at": [
+        56,
+        3827
+      ],
+      "size": [
+        1328,
+        550
+      ]
+    },
+    "finishing": {
+      "kind": "child",
+      "component": "microdrama-finishing",
+      "at": [
+        56,
+        4417
+      ],
+      "size": [
+        1328,
+        296
+      ]
+    },
+    "sources": {
+      "kind": "text",
+      "slot": "sources",
+      "rect": [
+        56,
+        4753,
+        1328,
+        47
+      ],
+      "type": "note",
+      "on": "body"
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.device"
+      }
+    },
+    {
+      "part": "kicker",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "intro",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "sources",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    }
+  ],
+  "motion": [],
+  "stories": [
+    {
+      "name": "Default",
+      "state": [
+        "ready"
+      ],
+      "why": "The composition shows its content."
+    }
+  ],
+  "ignore": [],
+  "invariants": [],
+  "still": [],
+  "theme": "editorial",
+  "description": "Cinema Studio 4.0 → reusable elements → timed scenes → review clips → finish in an external editor. Screenshots show the signed-in app. Generation, continuity quality and final video export were not tested: the account showed all credits used."
+}

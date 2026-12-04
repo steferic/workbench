@@ -1,0 +1,55 @@
+{
+  "schema": "dsm-scale-v1",
+  "description": "Type and space in abstract units (1 unit = 1 device pixel at 100% zoom). Platform limits, such as a fixed device height, belong to the adapter.",
+  "space": {
+    "unit": 4,
+    "inset": 8,
+    "group": 8,
+    "related": 4,
+    "none": 0,
+    "section": 24,
+    "roomy": 32
+  },
+  "type": {
+    "caption": {
+      "size": 10,
+      "use": "Supporting metadata only"
+    },
+    "label": {
+      "size": 11,
+      "use": "Control labels"
+    },
+    "value": {
+      "size": 12,
+      "use": "Values and readouts"
+    },
+    "title": {
+      "size": 13,
+      "use": "A section heading"
+    }
+  },
+  "stroke": {
+    "guide": 1,
+    "curve": 1.5,
+    "focus": 2
+  },
+  "radius": {
+    "control": 3,
+    "panel": 6,
+    "section": 4,
+    "group": 4,
+    "display": 4,
+    "compact": 2,
+    "indicator": 3,
+    "none": 0
+  },
+  "target": {
+    "min": 24,
+    "dense": 15
+  },
+  "breakpoints": {
+    "compact": 480,
+    "medium": 768,
+    "wide": 1280
+  }
+}

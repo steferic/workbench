@@ -1,0 +1,40 @@
+{
+  "schema": "dsm-canvas-v1",
+  "revision": 12,
+  "name": "Higgsfield — Creator workflow walkthroughs",
+  "activeSystem": "editorial",
+  "boards": [
+    {
+      "id": "flow-microdrama",
+      "kind": "component",
+      "collection": "pages",
+      "name": "01 — Microdrama · live walkthrough",
+      "component": "microdrama",
+      "systemId": "editorial",
+      "x": 60,
+      "y": 60,
+      "width": 1500,
+      "height": 4956,
+      "story": "Default"
+    },
+    {
+      "id": "flow-character-replacement",
+      "kind": "component",
+      "collection": "pages",
+      "name": "02 — Character replacement · live walkthrough",
+      "component": "character-replacement",
+      "systemId": "editorial",
+      "x": 1640,
+      "y": 60,
+      "width": 1500,
+      "height": 3723,
+      "story": "Default"
+    }
+  ],
+  "selection": [
+    "flow-microdrama"
+  ],
+  "visualPatternsEnabled": false,
+  "buildSystemId": "editorial",
+  "selectionPart": null
+}

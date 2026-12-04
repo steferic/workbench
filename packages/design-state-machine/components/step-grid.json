@@ -1,0 +1,453 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/seq.py",
+  "name": "step-grid",
+  "surround": "surface.display",
+  "description": "The step grid of LFO-Seq: up to 8 x 8 cells, each with a value (the size of its square) and a trigger (a square, or a dot when it has none). A drag on a cell sets its value, a shift-click toggles its trigger, and the playhead outlines the current step. The cells are data that the host owns (a `cells` part); this machine owns the interaction: hover, editing, focus, and whether the sequencer runs.",
+  "machine": {
+    "id": "step-grid",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "editing",
+              "TRIGGER_TOGGLE": {
+                "actions": "trigger"
+              },
+              "DISABLE": "rest"
+            }
+          },
+          "editing": {
+            "on": {
+              "POINTER_UP": "hover",
+              "CANCEL": "hover",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_MOVE": {
+                "actions": "gesture"
+              },
+              "KEY_ADJUST": {
+                "actions": "gesture"
+              },
+              "KEY_TRIGGER": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      },
+      "run": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "RUN.ON": "playing"
+            }
+          },
+          "playing": {
+            "on": {
+              "RUN.OFF": "idle"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 140,
+    "h": 132
+  },
+  "slots": {
+    "hint": "drag: value · shift-click: trigger"
+  },
+  "parts": {
+    "well": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        140,
+        132
+      ],
+      "radius": "control"
+    },
+    "cells": {
+      "kind": "cells",
+      "rect": [
+        0,
+        0,
+        140,
+        132
+      ],
+      "pad": 5,
+      "bottom": 11,
+      "maxCols": 8,
+      "maxRows": 8
+    },
+    "hint": {
+      "kind": "text",
+      "slot": "hint",
+      "rect": [
+        6,
+        120,
+        128,
+        10
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 8,
+      "on": "well"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "well",
+      "outset": 2
+    },
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        140,
+        132
+      ],
+      "radius": "control"
+    }
+  },
+  "look": [
+    {
+      "part": "well",
+      "set": {
+        "fill": "surface.display"
+      }
+    },
+    {
+      "part": "cells",
+      "set": {
+        "stroke": "line.display",
+        "fill": "signal.primary",
+        "dot": "line.control",
+        "edit": "signal.secondary"
+      }
+    },
+    {
+      "part": "hint",
+      "set": {
+        "text": "text.display-label"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "well",
+      "set": {
+        "stroke": "line.display"
+      }
+    },
+    {
+      "when": "interaction.editing",
+      "part": "well",
+      "set": {
+        "stroke": "signal.secondary"
+      }
+    },
+    {
+      "when": "run.playing",
+      "part": "cells",
+      "set": {
+        "current": "text.display"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "cells",
+      "set": {
+        "fill": "state.inactive",
+        "dot": "state.inactive",
+        "edit": null,
+        "current": null
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "hint",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "well",
+      "token": "hover"
+    },
+    {
+      "part": "cells",
+      "token": "hover"
+    },
+    {
+      "part": "hint",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "edit",
+      "pointer": [
+        "POINTER_DOWN"
+      ],
+      "keyboard": [
+        "KEY_ADJUST"
+      ]
+    },
+    {
+      "name": "trigger",
+      "pointer": [
+        "TRIGGER_TOGGLE"
+      ],
+      "keyboard": [
+        "KEY_TRIGGER"
+      ]
+    },
+    {
+      "name": "select",
+      "pointer": [],
+      "keyboard": [
+        "KEY_MOVE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "ArrowLeft",
+      "event": "KEY_MOVE"
+    },
+    {
+      "key": "ArrowRight",
+      "event": "KEY_MOVE"
+    },
+    {
+      "key": "ArrowUp",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": " ",
+      "event": "KEY_TRIGGER"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "Each cell shows its value and its trigger.",
+      "state": [
+        "interaction.rest",
+        "run.idle",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the grid.",
+      "state": [
+        "interaction.hover"
+      ]
+    },
+    {
+      "name": "Editing a cell",
+      "why": "The dragged cell takes the cyan colour, and the well an outline.",
+      "state": [
+        "interaction.editing"
+      ]
+    },
+    {
+      "name": "Playing",
+      "why": "The playhead outlines the current step.",
+      "state": [
+        "run.playing",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus: arrows move and change, Space toggles the trigger.",
+      "state": [
+        "focus.focused",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.editing"
+      ],
+      "why": "DISABLE sends editing back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "interaction.rest",
+      "why": "There is no drag to cancel."
+    },
+    {
+      "event": "KEY_ADJUST",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "KEY_MOVE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "KEY_TRIGGER",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.editing",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_LEAVE",
+      "when": "interaction.editing",
+      "why": "A drag continues outside the widget until the pointer is released."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    },
+    {
+      "event": "TRIGGER_TOGGLE",
+      "when": "interaction.rest",
+      "why": "The pointer is not over the grid, so there is no cell to toggle."
+    },
+    {
+      "event": "TRIGGER_TOGGLE",
+      "when": "interaction.editing",
+      "why": "A drag is in progress. A shift-click starts from hover."
+    }
+  ],
+  "still": []
+}

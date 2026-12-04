@@ -1,0 +1,1765 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/devices/lfo.py",
+  "name": "lfo",
+  "category": "device",
+  "description": "An LFO, built on the structure of Ableton's Auto Filter (docs/ableton-reference.md, The structure of a device). A title bar has the power dot and the name. The Map section is on the left: its strip stays, and the panel that it opens holds the list of the mappings. The main sections: the rate column (a large knob, the Hz, note and x10 chips, the phase, and the Hold and R chips), the display section (the scope in the LCD, a footer with the Map, Mod, polarity and amount controls, and under it the waveform menu and four small knobs for shape, steps, jitter and smooth), and, inset as a group, the depth and the offset. The parent machine holds the modes that change the look of the device: power, Mod or Remap, polarity, Hz or Sync, Hold, mapping, the panel, the clock. Each widget has a machine of its own, and the parent drives it with binds. The values (the position of a knob, the wave) belong to the host. The maths is DSM.lfo, after the LFO node of a camera app.",
+  "machine": {
+    "id": "lfo",
+    "type": "parallel",
+    "states": {
+      "power": {
+        "initial": "on",
+        "states": {
+          "on": {
+            "on": {
+              "BYPASS": "bypassed"
+            }
+          },
+          "bypassed": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "on"
+            }
+          }
+        }
+      },
+      "mode": {
+        "initial": "mod",
+        "states": {
+          "mod": {
+            "on": {
+              "MODE.TOGGLE": "remap"
+            }
+          },
+          "remap": {
+            "on": {
+              "MODE.TOGGLE": "mod"
+            }
+          }
+        }
+      },
+      "polarity": {
+        "initial": "bipolar",
+        "states": {
+          "bipolar": {
+            "on": {
+              "POLARITY.TOGGLE": "unipolar"
+            }
+          },
+          "unipolar": {
+            "on": {
+              "POLARITY.TOGGLE": "bipolar"
+            }
+          }
+        }
+      },
+      "rate": {
+        "initial": "hz",
+        "states": {
+          "hz": {
+            "on": {
+              "RATE.SYNC": "sync"
+            }
+          },
+          "sync": {
+            "on": {
+              "RATE.HZ": "hz"
+            }
+          }
+        }
+      },
+      "hold": {
+        "initial": "live",
+        "states": {
+          "live": {
+            "on": {
+              "HOLD.TOGGLE": "held"
+            }
+          },
+          "held": {
+            "on": {
+              "HOLD.TOGGLE": "live"
+            }
+          }
+        }
+      },
+      "learn": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "MAP.TOGGLE": {
+                "target": "learning",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "power.on"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "learning": {
+            "on": {
+              "MAP.TOGGLE": "idle",
+              "MAP.CANCEL": "idle",
+              "MAP.DONE": "idle",
+              "BYPASS": "idle"
+            }
+          }
+        }
+      },
+      "panel": {
+        "initial": "closed",
+        "states": {
+          "closed": {
+            "on": {
+              "PANEL.OPEN": "open",
+              "PANEL.TOGGLE": "open"
+            }
+          },
+          "open": {
+            "on": {
+              "PANEL.CLOSE": "closed",
+              "PANEL.TOGGLE": "closed"
+            }
+          }
+        }
+      },
+      "maps": {
+        "initial": "none",
+        "states": {
+          "none": {
+            "on": {
+              "MAP.DONE": {
+                "target": "some",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "learn.learning"
+                    ]
+                  }
+                },
+                "actions": "add"
+              }
+            }
+          },
+          "some": {
+            "on": {
+              "MAPS.CLEAR": "none",
+              "MAP.DONE": {
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "learn.learning"
+                    ]
+                  }
+                },
+                "actions": "add"
+              }
+            }
+          }
+        }
+      },
+      "clock": {
+        "initial": "stopped",
+        "states": {
+          "stopped": {
+            "on": {
+              "CLOCK.START": "running"
+            }
+          },
+          "running": {
+            "on": {
+              "CLOCK.STOP": "stopped"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 598,
+    "h": 190
+  },
+  "frame": "body",
+  "slots": {
+    "title": "LFO",
+    "dash": "–",
+    "phaseLabel": "Phase",
+    "empty": "Nothing mapped: press Map, then click a parameter",
+    "row1n": "01",
+    "row1t": "Camera · Zoom",
+    "row1a": "42 %",
+    "row2n": "02",
+    "row2t": "Blur · Amount",
+    "row2a": "18 %"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        170,
+        0,
+        428,
+        190
+      ],
+      "style": "audio.body"
+    },
+    "power": {
+      "kind": "child",
+      "component": "dot-button",
+      "at": [
+        176,
+        3
+      ],
+      "size": [
+        14,
+        14
+      ],
+      "slots": {
+        "label": ""
+      },
+      "bind": [
+        {
+          "when": [
+            "power.on"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        }
+      ]
+    },
+    "title": {
+      "kind": "text",
+      "slot": "title",
+      "rect": [
+        196,
+        3,
+        140,
+        14
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 10,
+      "on": "body"
+    },
+    "strip": {
+      "kind": "child",
+      "component": "strip",
+      "at": [
+        174,
+        22
+      ],
+      "size": [
+        16,
+        166
+      ],
+      "slots": {
+        "label": "Map"
+      },
+      "bind": [
+        {
+          "when": [
+            "panel.open"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "secPanel": {
+      "kind": "box",
+      "rect": [
+        20,
+        22,
+        170,
+        166
+      ],
+      "clip": true,
+      "style": "audio.section"
+    },
+    "mapsPlate": {
+      "kind": "child",
+      "component": "plate",
+      "at": [
+        24,
+        26
+      ],
+      "size": [
+        162,
+        16
+      ],
+      "slots": {
+        "label": "Mappings"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ],
+      "clip": true
+    },
+    "rowSel": {
+      "kind": "box",
+      "rect": [
+        24,
+        48,
+        162,
+        15
+      ],
+      "radius": "compact",
+      "clip": true
+    },
+    "empty": {
+      "kind": "text",
+      "slot": "empty",
+      "rect": [
+        28,
+        50,
+        154,
+        60
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 8,
+      "on": "secPanel",
+      "clip": true
+    },
+    "row1n": {
+      "kind": "text",
+      "slot": "row1n",
+      "rect": [
+        28,
+        48,
+        18,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9.5,
+      "on": "secPanel",
+      "clip": true
+    },
+    "row1t": {
+      "kind": "text",
+      "slot": "row1t",
+      "rect": [
+        48,
+        48,
+        98,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 10,
+      "on": "secPanel",
+      "clip": true
+    },
+    "row1a": {
+      "kind": "text",
+      "slot": "row1a",
+      "rect": [
+        148,
+        48,
+        36,
+        15
+      ],
+      "align": "right",
+      "type": "caption",
+      "size": 9.5,
+      "on": "secPanel",
+      "clip": true
+    },
+    "row2n": {
+      "kind": "text",
+      "slot": "row2n",
+      "rect": [
+        28,
+        64,
+        18,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9.5,
+      "on": "secPanel",
+      "clip": true
+    },
+    "row2t": {
+      "kind": "text",
+      "slot": "row2t",
+      "rect": [
+        48,
+        64,
+        98,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 10,
+      "on": "secPanel",
+      "clip": true
+    },
+    "row2a": {
+      "kind": "text",
+      "slot": "row2a",
+      "rect": [
+        148,
+        64,
+        36,
+        15
+      ],
+      "align": "right",
+      "type": "caption",
+      "size": 9.5,
+      "on": "secPanel",
+      "clip": true
+    },
+    "secRate": {
+      "kind": "box",
+      "rect": [
+        194,
+        22,
+        72,
+        166
+      ],
+      "style": "audio.section"
+    },
+    "secDisplay": {
+      "kind": "box",
+      "rect": [
+        270,
+        22,
+        244,
+        166
+      ],
+      "style": "audio.section"
+    },
+    "grpDepth": {
+      "kind": "box",
+      "rect": [
+        518,
+        22,
+        76,
+        166
+      ],
+      "style": "audio.group"
+    },
+    "rate": {
+      "kind": "child",
+      "component": "knob-lg",
+      "at": [
+        198,
+        26
+      ],
+      "slots": {
+        "label": "Rate",
+        "value": "1.00 Hz"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "hz": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        202,
+        104
+      ],
+      "size": [
+        26,
+        16
+      ],
+      "slots": {
+        "label": "Hz"
+      },
+      "bind": [
+        {
+          "when": [
+            "rate.hz"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "sync": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        232,
+        104
+      ],
+      "size": [
+        26,
+        16
+      ],
+      "slots": {
+        "label": "♩"
+      },
+      "bind": [
+        {
+          "when": [
+            "rate.sync"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "x10": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        216,
+        124
+      ],
+      "size": [
+        28,
+        14
+      ],
+      "slots": {
+        "label": "×10"
+      },
+      "bind": [
+        {
+          "when": [],
+          "any": [
+            "rate.sync",
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "phaseLabel": {
+      "kind": "text",
+      "slot": "phaseLabel",
+      "rect": [
+        201,
+        142,
+        58,
+        12
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 10,
+      "on": "secRate"
+    },
+    "phase": {
+      "kind": "child",
+      "component": "numbox-boxed",
+      "at": [
+        201,
+        154
+      ],
+      "slots": {
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "hold": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        198,
+        172
+      ],
+      "size": [
+        34,
+        16
+      ],
+      "slots": {
+        "label": "Hold"
+      },
+      "bind": [
+        {
+          "when": [
+            "hold.held"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "retrig": {
+      "kind": "child",
+      "component": "chip-panel",
+      "at": [
+        236,
+        172
+      ],
+      "size": [
+        26,
+        16
+      ],
+      "slots": {
+        "label": "R"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "lcd": {
+      "kind": "box",
+      "rect": [
+        274,
+        26,
+        236,
+        98
+      ],
+      "style": "audio.display"
+    },
+    "scope": {
+      "kind": "child",
+      "component": "scope",
+      "at": [
+        275,
+        27
+      ],
+      "size": [
+        234,
+        72
+      ],
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "POWER.OFF",
+          "otherwise": "POWER.ON"
+        },
+        {
+          "when": [
+            "hold.held"
+          ],
+          "send": "TRACE.HELD",
+          "otherwise": "TRACE.LIVE"
+        },
+        {
+          "when": [
+            "learn.learning"
+          ],
+          "send": "LEARN.ON",
+          "otherwise": "LEARN.OFF"
+        },
+        {
+          "when": [
+            "rate.sync"
+          ],
+          "send": "RATE.SYNC",
+          "otherwise": "RATE.HZ"
+        },
+        {
+          "when": [
+            "clock.running"
+          ],
+          "send": "CLOCK.START",
+          "otherwise": "CLOCK.STOP"
+        }
+      ]
+    },
+    "footerLine": {
+      "kind": "box",
+      "rect": [
+        274,
+        100,
+        236,
+        1
+      ],
+      "style": "audio.display-divider"
+    },
+    "map": {
+      "kind": "child",
+      "component": "chip-lcd",
+      "at": [
+        308,
+        104
+      ],
+      "size": [
+        34,
+        16
+      ],
+      "slots": {
+        "label": "Map"
+      },
+      "bind": [
+        {
+          "when": [
+            "learn.learning"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "mode": {
+      "kind": "child",
+      "component": "chip-lcd-mod",
+      "at": [
+        346,
+        104
+      ],
+      "size": [
+        44,
+        16
+      ],
+      "slots": {
+        "label": "Mod"
+      },
+      "bind": [
+        {
+          "when": [
+            "mode.mod"
+          ],
+          "send": "VALUE_ON",
+          "otherwise": "VALUE_OFF",
+          "slot": {
+            "label": "Mod"
+          },
+          "otherwiseSlot": {
+            "label": "Remap"
+          }
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "polar": {
+      "kind": "child",
+      "component": "chip-lcd-mod",
+      "at": [
+        394,
+        104
+      ],
+      "size": [
+        16,
+        16
+      ],
+      "slots": {
+        "label": "±"
+      },
+      "bind": [
+        {
+          "when": [
+            "polarity.bipolar"
+          ],
+          "slot": {
+            "label": "±"
+          },
+          "otherwiseSlot": {
+            "label": "+"
+          }
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "amount": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        414,
+        104
+      ],
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "amountMin": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        414,
+        104
+      ],
+      "size": [
+        30,
+        16
+      ],
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "dash": {
+      "kind": "text",
+      "slot": "dash",
+      "rect": [
+        445,
+        104,
+        8,
+        16
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 10,
+      "on": "lcd"
+    },
+    "amountMax": {
+      "kind": "child",
+      "component": "numbox-mod",
+      "at": [
+        455,
+        104
+      ],
+      "size": [
+        30,
+        16
+      ],
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "waveform": {
+      "kind": "child",
+      "component": "menu-wave",
+      "at": [
+        278,
+        144
+      ],
+      "slots": {
+        "label": "Wave"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "shape": {
+      "kind": "child",
+      "component": "knob-sm",
+      "at": [
+        340,
+        132
+      ],
+      "slots": {
+        "label": "Shape",
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "steps": {
+      "kind": "child",
+      "component": "knob-sm",
+      "at": [
+        382,
+        132
+      ],
+      "slots": {
+        "label": "Steps",
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "jitter": {
+      "kind": "child",
+      "component": "knob-sm",
+      "at": [
+        424,
+        132
+      ],
+      "slots": {
+        "label": "Jitter",
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "smooth": {
+      "kind": "child",
+      "component": "knob-sm",
+      "at": [
+        466,
+        132
+      ],
+      "slots": {
+        "label": "Smooth",
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "depth": {
+      "kind": "child",
+      "component": "knob-lg",
+      "at": [
+        524,
+        26
+      ],
+      "slots": {
+        "label": "Depth",
+        "value": "100 %"
+      },
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "offset": {
+      "kind": "child",
+      "component": "knob",
+      "at": [
+        532,
+        126
+      ],
+      "slots": {
+        "label": "Offset",
+        "value": "0 %"
+      },
+      "bind": [
+        {
+          "when": [],
+          "send": "POLARITY.BIPOLAR"
+        },
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    },
+    "randomize": {
+      "kind": "child",
+      "component": "device-dice",
+      "at": [
+        572,
+        108
+      ],
+      "size": [
+        20,
+        18
+      ],
+      "bind": [
+        {
+          "when": [
+            "power.bypassed"
+          ],
+          "send": "DISABLE",
+          "otherwise": "ENABLE"
+        }
+      ]
+    }
+  },
+  "look": [
+    {
+      "part": "title",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "secPanel",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "mapsPlate",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "rowSel",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "empty",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "row1n",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "row1t",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "row1a",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "row2n",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "row2t",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "row2a",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "body",
+      "set": {
+        "rect": [
+          0,
+          0,
+          598,
+          190
+        ]
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "strip",
+      "set": {
+        "dx": -174
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "power",
+      "set": {
+        "dx": -170
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "title",
+      "set": {
+        "dx": -170
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "secPanel",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "mapsPlate",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "rowSel",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "empty",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "row1n",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "row1t",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "row1a",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "row2n",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "row2t",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "panel.open",
+      "part": "row2a",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "power.bypassed",
+      "part": "title",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "part": "dash",
+      "set": {
+        "text": "text.display-label",
+        "hidden": true
+      }
+    },
+    {
+      "part": "phaseLabel",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "amount",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "amountMin",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "amountMax",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "part": "rowSel",
+      "set": {
+        "fill": "signal.secondary",
+        "alpha": 0.16
+      }
+    },
+    {
+      "part": "empty",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "row1n",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "row1t",
+      "set": {
+        "text": "signal.secondary"
+      }
+    },
+    {
+      "part": "row1a",
+      "set": {
+        "text": "signal.secondary"
+      }
+    },
+    {
+      "part": "row2n",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "part": "row2t",
+      "set": {
+        "text": "signal.secondary"
+      }
+    },
+    {
+      "part": "row2a",
+      "set": {
+        "text": "signal.secondary"
+      }
+    },
+    {
+      "when": [
+        "maps.some",
+        "mode.mod"
+      ],
+      "part": "amount",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": [
+        "maps.some",
+        "mode.remap"
+      ],
+      "part": "amountMin",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": [
+        "maps.some",
+        "mode.remap"
+      ],
+      "part": "amountMax",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": [
+        "maps.some",
+        "mode.remap"
+      ],
+      "part": "dash",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "maps.some",
+      "part": "empty",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "rowSel",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "row1n",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "row1t",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "row1a",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "row2n",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "row2t",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "maps.none",
+      "part": "row2a",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "power.bypassed",
+      "part": "phaseLabel",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "power.bypassed",
+      "part": "dash",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "event": "PANEL.OPEN",
+      "part": "body",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.OPEN",
+      "part": "strip",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.OPEN",
+      "part": "power",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.OPEN",
+      "part": "title",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.CLOSE",
+      "part": "body",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.CLOSE",
+      "part": "strip",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.CLOSE",
+      "part": "power",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.CLOSE",
+      "part": "title",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.TOGGLE",
+      "part": "body",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.TOGGLE",
+      "part": "strip",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.TOGGLE",
+      "part": "power",
+      "token": "panel-slide"
+    },
+    {
+      "event": "PANEL.TOGGLE",
+      "part": "title",
+      "token": "panel-slide"
+    },
+    {
+      "event": "BYPASS",
+      "part": "title",
+      "token": "hover"
+    },
+    {
+      "event": "ENABLE",
+      "part": "title",
+      "token": "hover"
+    },
+    {
+      "part": "secPanel",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "mapsPlate",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "rowSel",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "empty",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "row1n",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "row1t",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "row1a",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "row2n",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "row2t",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "row2a",
+      "token": "panel-reveal"
+    },
+    {
+      "part": "dash",
+      "token": "swap"
+    },
+    {
+      "part": "amount",
+      "token": "hover"
+    },
+    {
+      "part": "amountMin",
+      "token": "hover"
+    },
+    {
+      "part": "amountMax",
+      "token": "hover"
+    },
+    {
+      "part": "scope",
+      "token": "hover"
+    },
+    {
+      "part": "phaseLabel",
+      "token": "hover"
+    },
+    {
+      "part": "rowSel",
+      "token": "hover"
+    },
+    {
+      "part": "empty",
+      "token": "swap"
+    },
+    {
+      "part": "row1n",
+      "token": "swap"
+    },
+    {
+      "part": "row1t",
+      "token": "swap"
+    },
+    {
+      "part": "row1a",
+      "token": "swap"
+    },
+    {
+      "part": "row2n",
+      "token": "swap"
+    },
+    {
+      "part": "row2t",
+      "token": "swap"
+    },
+    {
+      "part": "row2a",
+      "token": "swap"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Default",
+      "why": "A wave in the display; Mod, bipolar, in Hz. The Map section is closed.",
+      "state": [
+        "power.on",
+        "mode.mod",
+        "polarity.bipolar",
+        "rate.hz",
+        "hold.live",
+        "learn.idle",
+        "panel.closed",
+        "maps.none",
+        "clock.stopped"
+      ]
+    },
+    {
+      "name": "Waiting to map",
+      "why": "Map is on and the display asks for a parameter.",
+      "state": [
+        "learn.learning"
+      ]
+    },
+    {
+      "name": "Mapped, Mod",
+      "why": "The amount of the mapping shows in cyan, in the footer.",
+      "state": [
+        "maps.some",
+        "mode.mod",
+        "panel.closed",
+        "learn.idle"
+      ]
+    },
+    {
+      "name": "Mapped, Remap",
+      "why": "A minimum and a maximum show instead of one amount.",
+      "state": [
+        "maps.some",
+        "mode.remap",
+        "panel.closed",
+        "learn.idle"
+      ]
+    },
+    {
+      "name": "Mapping list",
+      "why": "The strip opens the Map section to the left: the list of the mappings. The main sections do not move.",
+      "state": [
+        "panel.open",
+        "maps.some"
+      ]
+    },
+    {
+      "name": "Nothing mapped",
+      "why": "The list explains how to map.",
+      "state": [
+        "panel.open",
+        "maps.none"
+      ]
+    },
+    {
+      "name": "Hold",
+      "why": "The output is frozen: the line is flat and Hold is on.",
+      "state": [
+        "hold.held"
+      ]
+    },
+    {
+      "name": "Unipolar",
+      "why": "The switch shows +: the output only goes up.",
+      "state": [
+        "polarity.unipolar",
+        "panel.closed"
+      ]
+    },
+    {
+      "name": "Synced to the clock",
+      "why": "Rate is a division; the wave follows Live's tempo.",
+      "state": [
+        "rate.sync",
+        "clock.running"
+      ]
+    },
+    {
+      "name": "Synced, no clock",
+      "why": "The display says that it runs at the Hz rate.",
+      "state": [
+        "rate.sync",
+        "clock.stopped",
+        "power.on",
+        "learn.idle"
+      ]
+    },
+    {
+      "name": "Off",
+      "why": "The device is bypassed: every mark takes the inactive colour.",
+      "state": [
+        "power.bypassed"
+      ]
+    },
+    {
+      "name": "Dragging the Rate knob",
+      "why": "The knob arc takes the accent colour.",
+      "state": [
+        "power.on"
+      ],
+      "children": {
+        "rate": [
+          "interaction.drag"
+        ]
+      }
+    },
+    {
+      "name": "Turning Shape",
+      "why": "The small knob takes the accent colour.",
+      "state": [
+        "power.on"
+      ],
+      "children": {
+        "shape": [
+          "interaction.drag"
+        ]
+      }
+    },
+    {
+      "name": "Keyboard on Depth",
+      "why": "The knob shows its focus ring.",
+      "state": [
+        "power.on"
+      ],
+      "children": {
+        "depth": [
+          "focus.focused"
+        ]
+      }
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "power.bypassed",
+        "learn.learning"
+      ],
+      "why": "MAP.TOGGLE is guarded on power.on, and BYPASS ends the mapping."
+    }
+  ],
+  "ignore": [],
+  "still": []
+}

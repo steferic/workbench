@@ -148,6 +148,146 @@ fn parse_workspace_arg(args: &[String]) -> Option<String> {
 }
 
 #[tauri::command]
+fn save_temp_image(bytes: Vec<u8>, ext: Option<String>) -> Result<String, String> {
+    let raw_ext = ext.unwrap_or_else(|| "png".to_string());
+    let clean_ext: String = raw_ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(8)
+        .collect();
+    let suffix = if clean_ext.is_empty() {
+        "png".to_string()
+    } else {
+        clean_ext.to_lowercase()
+    };
+    let dir = std::env::temp_dir().join("workbench-drops");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("failed to create temp dir: {e}"))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("screenshot-{stamp}-{}.{suffix}", std::process::id()));
+    std::fs::write(&path, bytes).map_err(|e| format!("failed to write image: {e}"))?;
+    Ok(path.display().to_string())
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push(((a << 4) | b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn strip_line_col_suffix(raw: &str) -> &str {
+    // Strip `#L10-L20` / `#...` fragments first.
+    let without_frag = raw.split('#').next().unwrap_or(raw);
+    // Strip trailing `:line` or `:line:col` when the suffix is purely digits.
+    let mut s = without_frag;
+    for _ in 0..2 {
+        if let Some((head, tail)) = s.rsplit_once(':') {
+            if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) && !head.is_empty() {
+                s = head;
+                continue;
+            }
+        }
+        break;
+    }
+    s
+}
+
+fn spawn_os_open(target: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("/usr/bin/open");
+        c.arg(target);
+        c
+    };
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(target);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", "", target]);
+        c
+    };
+
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("failed to open `{target}`: {e}"))?;
+    Ok(())
+}
+
+/// Safely open an external URL (`http://`, `https://`, `mailto:`), `file://`
+/// hyperlink, or workspace-relative/local file path clicked inside a terminal pane.
+#[tauri::command]
+fn open_link(uri: String, cwd: Option<String>) -> Result<(), String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return Err("empty link".into());
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+    {
+        return spawn_os_open(trimmed);
+    }
+
+    // Resolve `file://...` URLs or local/relative file paths.
+    let raw_path = if let Some(rest) = trimmed
+        .strip_prefix("file://localhost")
+        .or_else(|| trimmed.strip_prefix("file://"))
+    {
+        percent_decode(strip_line_col_suffix(rest))
+    } else if trimmed.contains("://") {
+        return Err(format!("unsupported link scheme: {trimmed}"));
+    } else {
+        strip_line_col_suffix(trimmed).to_string()
+    };
+
+    let candidate = if let Some(rest) = raw_path.strip_prefix("~/") {
+        dirs::home_dir()
+            .map(|h| h.join(rest))
+            .unwrap_or_else(|| PathBuf::from(&raw_path))
+    } else {
+        let p = PathBuf::from(&raw_path);
+        if p.is_absolute() {
+            p
+        } else if let Some(base) = cwd.as_deref().filter(|s| !s.is_empty()) {
+            PathBuf::from(base).join(p)
+        } else {
+            p
+        }
+    };
+
+    if !candidate.exists() {
+        return Err(format!("path does not exist: {}", candidate.display()));
+    }
+
+    spawn_os_open(&candidate.to_string_lossy())
+}
+
+#[tauri::command]
 fn ensure_daemon() -> Result<DaemonConnectionInfo, String> {
     if let Some(info) = read_running_daemon() {
         return Ok(info);
@@ -270,7 +410,11 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![ensure_daemon])
+        .invoke_handler(tauri::generate_handler![
+            ensure_daemon,
+            save_temp_image,
+            open_link
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Workbench desktop application");
 }

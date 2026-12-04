@@ -1,0 +1,8 @@
+{
+  "description": "The host's device switch. While bypassed, every trace and readout uses state.inactive and motion stops.",
+  "initial": "enabled",
+  "states": {
+    "enabled":  { "on": { "HOST_DISABLE": "bypassed" } },
+    "bypassed": { "on": { "HOST_ENABLE": "enabled" }, "tags": ["inactive", "still"] }
+  }
+}

@@ -5,6 +5,7 @@
 //! media library, repo map canvas) without touching a host terminal, exposing
 //! an authenticated loopback HTTP + WebSocket bridge for desktop clients.
 
+pub mod diff;
 pub mod protocol;
 pub mod pty_stream;
 pub mod server;
@@ -112,17 +113,19 @@ pub fn read_daemon_info() -> Option<DaemonInfo> {
 }
 
 /// Minimal synchronous loopback HTTP helper so CLI commands (`workbench .`,
-/// `workbench daemon status/stop`) need no external HTTP client dependency.
-fn loopback_http(
+/// `workbench daemon status/stop`, `workbench capture/type/run`) need no
+/// external HTTP client dependency.
+fn loopback_http_timeout(
     port: u16,
     method: &str,
     path: &str,
     token: Option<&str>,
     body: Option<&[u8]>,
+    timeout: Duration,
 ) -> Result<(u16, String)> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))?;
-    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
 
     let body_bytes = body.unwrap_or(&[]);
@@ -157,6 +160,44 @@ fn loopback_http(
         .map(|(_, b)| b.to_string())
         .unwrap_or_default();
     Ok((status, body_out))
+}
+
+fn loopback_http(
+    port: u16,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&[u8]>,
+) -> Result<(u16, String)> {
+    loopback_http_timeout(port, method, path, token, body, Duration::from_secs(3))
+}
+
+/// Invoke an authenticated daemon command via `POST /api/cmd`.
+pub fn call_daemon_cmd(method: &str, params: Value, timeout: Duration) -> Result<Value> {
+    let Some(info) = running_info() else {
+        bail!("workbench daemon is not running (launch the desktop app or run `workbench daemon start`)");
+    };
+    let payload = serde_json::to_vec(&json!({
+        "method": method,
+        "params": params,
+    }))?;
+    let (status, body) = loopback_http_timeout(
+        info.port,
+        "POST",
+        "/api/cmd",
+        Some(&info.token),
+        Some(&payload),
+        timeout,
+    )?;
+    if status != 200 {
+        if let Ok(val) = serde_json::from_str::<Value>(&body) {
+            if let Some(err) = val.get("error").and_then(Value::as_str) {
+                bail!("{err}");
+            }
+        }
+        bail!("daemon command `{method}` failed (HTTP {status}): {body}");
+    }
+    serde_json::from_str(&body).context("parse daemon command response")
 }
 
 /// Returns `Some(DaemonInfo)` if a live daemon responds on its advertised port.
@@ -559,6 +600,71 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
                         snap_dirty = true;
                     }
                     DaemonRequest::Command { method, params, reply } => {
+                        // Offload git diff computation to tokio's blocking thread pool so
+                        // large diffs never freeze the daemon event loop or live PTY streams.
+                        if method == "session.diff" || method == "session.diff_file" {
+                            let resolved = uuid_param(&params, "session_id").and_then(|session_id| {
+                                let session = state
+                                    .get_session(session_id)
+                                    .ok_or_else(|| "session not found".to_string())?;
+                                session
+                                    .worktree_path
+                                    .clone()
+                                    .or_else(|| session.helper_workdir.clone())
+                                    .or_else(|| {
+                                        state
+                                            .get_workspace(session.workspace_id)
+                                            .map(|w| w.path.clone())
+                                    })
+                                    .ok_or_else(|| "workspace directory not found".to_string())
+                            });
+                            match resolved {
+                                Err(err) => {
+                                    let _ = reply.send(Err(err));
+                                }
+                                Ok(dir) => {
+                                    let mode = params
+                                        .get("mode")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("working")
+                                        .to_string();
+                                    let method_owned = method.clone();
+                                    let path_opt = params
+                                        .get("path")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_string);
+                                    let max_lines = params
+                                        .get("max_lines")
+                                        .and_then(Value::as_u64)
+                                        .map(|n| n as usize);
+                                    tokio::task::spawn_blocking(move || {
+                                        let res = if method_owned == "session.diff_file" {
+                                            match path_opt {
+                                                Some(p) => diff::compute_file_diff(
+                                                    &dir,
+                                                    &mode,
+                                                    &p,
+                                                    max_lines,
+                                                )
+                                                .and_then(|f| {
+                                                    serde_json::to_value(f)
+                                                        .map_err(|e| e.to_string())
+                                                }),
+                                                None => Err("missing `path`".to_string()),
+                                            }
+                                        } else {
+                                            diff::compute_diff_summary(&dir, &mode).and_then(|d| {
+                                                serde_json::to_value(d)
+                                                    .map_err(|e| e.to_string())
+                                            })
+                                        };
+                                        let _ = reply.send(res);
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+
                         let res = handle_command(
                             &mut state,
                             &method,
@@ -613,6 +719,29 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
 
         if !state.system.should_quit && !state.system.startup_queue.is_empty() {
             process_startup_queue(&mut state, &pty_manager, &pty_tx, &action_tx);
+            snap_dirty = true;
+        }
+
+        // Sync OSC 7577 resume hints reported by live PTYs onto persisted Session records.
+        let mut resume_updates: Vec<(Uuid, Option<crate::resume::ResumeHint>)> = Vec::new();
+        for (sid, handle) in &state.system.pty_handles {
+            if let Some(hint) = handle.reported_resume() {
+                let changed = state
+                    .get_session(*sid)
+                    .map(|s| s.resume_hint.as_ref().map(|h| (&h.argv, &h.cwd)) != Some((&hint.argv, &hint.cwd)))
+                    .unwrap_or(false);
+                if changed {
+                    resume_updates.push((*sid, Some(hint)));
+                }
+            }
+        }
+        if !resume_updates.is_empty() {
+            for (sid, hint) in resume_updates {
+                if let Some(session) = state.get_session_mut(sid) {
+                    session.resume_hint = hint;
+                }
+            }
+            state.system.state_dirty = true;
             snap_dirty = true;
         }
 
@@ -799,6 +928,93 @@ fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing `{key}`"))
 }
 
+fn resolve_session_target(state: &AppState, params: &Value) -> Result<Uuid, String> {
+    if let Some(id_str) = params.get("session_id").and_then(Value::as_str) {
+        return Uuid::parse_str(id_str).map_err(|_| "invalid UUID for `session_id`".to_string());
+    }
+    if let Some(target) = params
+        .get("target")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Ok(uuid) = Uuid::parse_str(target) {
+            if state.get_session(uuid).is_some() {
+                return Ok(uuid);
+            }
+        }
+        let target_lower = target.to_ascii_lowercase();
+        let all_sessions: Vec<&crate::models::Session> =
+            state.data.sessions.values().flatten().collect();
+
+        // 1. Exact alias match
+        let alias_hits: Vec<Uuid> = all_sessions
+            .iter()
+            .filter(|s| {
+                s.alias
+                    .as_deref()
+                    .map(|a| a.eq_ignore_ascii_case(target))
+                    .unwrap_or(false)
+            })
+            .map(|s| s.id)
+            .collect();
+        if alias_hits.len() == 1 {
+            return Ok(alias_hits[0]);
+        }
+
+        // 2. Short ID exact or prefix match
+        let id_hits: Vec<Uuid> = all_sessions
+            .iter()
+            .filter(|s| s.id.to_string().to_ascii_lowercase().starts_with(&target_lower))
+            .map(|s| s.id)
+            .collect();
+        if id_hits.len() == 1 {
+            return Ok(id_hits[0]);
+        } else if id_hits.len() > 1 {
+            return Err(format!(
+                "ambiguous session prefix `{target}` ({} matches)",
+                id_hits.len()
+            ));
+        }
+
+        // 3. Label / command / display name in selected workspace
+        if let Some(ws) = state.selected_workspace() {
+            if let Some(ws_sessions) = state.data.sessions.get(&ws.id) {
+                let ws_hits: Vec<Uuid> = ws_sessions
+                    .iter()
+                    .filter(|s| {
+                        s.agent_type.command().eq_ignore_ascii_case(target)
+                            || s.display_name().eq_ignore_ascii_case(target)
+                            || state.session_label(s.id).eq_ignore_ascii_case(target)
+                    })
+                    .map(|s| s.id)
+                    .collect();
+                if ws_hits.len() == 1 {
+                    return Ok(ws_hits[0]);
+                } else if ws_hits.len() > 1 {
+                    return Err(format!(
+                        "multiple sessions match `{target}` in workspace `{}` — pass a short id",
+                        ws.name
+                    ));
+                }
+            }
+        }
+
+        return Err(format!("session not found: `{target}`"));
+    }
+
+    state
+        .active_session_id()
+        .or_else(|| {
+            state
+                .selected_workspace()
+                .and_then(|w| state.data.sessions.get(&w.id))
+                .and_then(|list| list.first())
+                .map(|s| s.id)
+        })
+        .ok_or_else(|| "no active session".to_string())
+}
+
 fn resolve_agent_type(state: &AppState, params: &Value) -> Result<AgentType, String> {
     let command = str_param(params, "command")?;
     let api_key = params
@@ -864,6 +1080,9 @@ fn handle_command(
             if let Some(handle) = state.system.pty_handles.get(&session_id) {
                 let _ = handle.resize(rows, cols);
             }
+            if let Some(hub) = state.system.pty_stream_hub.as_ref() {
+                hub.resize(session_id, rows, cols);
+            }
             let is_redraw = state
                 .get_session(session_id)
                 .map(|s| s.agent_type.is_redraw_style())
@@ -908,6 +1127,240 @@ fn handle_command(
             Ok(json!({ "ok": true }))
         }
 
+        "session.capture" => {
+            let session_id = resolve_session_target(state, params)?;
+            let format_str = params
+                .get("format")
+                .and_then(Value::as_str)
+                .unwrap_or("text");
+            let format = match format_str {
+                "vt" => crate::pty::emulator::CaptureFormat::Vt,
+                "text" => crate::pty::emulator::CaptureFormat::Text,
+                other => return Err(format!("unsupported capture format `{other}` (use `text` or `vt`)")),
+            };
+            let opts = crate::pty::emulator::CaptureOptions {
+                format,
+                unwrap: params.get("unwrap").and_then(Value::as_bool).unwrap_or(false),
+                trim: params.get("trim").and_then(Value::as_bool).unwrap_or(false),
+                max_lines: params.get("lines").and_then(Value::as_u64).map(|n| n as usize),
+            };
+            let content = state
+                .system
+                .pty_stream_hub
+                .as_ref()
+                .and_then(|hub| hub.capture(session_id, opts))
+                .or_else(|| {
+                    state
+                        .system
+                        .output_buffers
+                        .get(&session_id)
+                        .map(|p| p.screen().contents())
+                })
+                .unwrap_or_default();
+            let short_id = state
+                .get_session(session_id)
+                .map(|s| s.short_id())
+                .unwrap_or_else(|| session_id.to_string().chars().take(8).collect());
+            Ok(json!({
+                "session_id": session_id,
+                "short_id": short_id,
+                "format": format_str,
+                "content": content,
+            }))
+        }
+
+        "session.send" => {
+            let session_id = resolve_session_target(state, params)?;
+            let text = str_param(params, "text")?;
+            let enter = params.get("enter").and_then(Value::as_bool).unwrap_or(false);
+            let bracketed = params
+                .get("bracketed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut bytes = if bracketed {
+                crate::app::agent_input::bracketed(text)
+            } else {
+                text.as_bytes().to_vec()
+            };
+            if enter {
+                bytes.push(b'\r');
+            }
+            let len = bytes.len();
+            process_action(
+                state,
+                Action::SendInput(session_id, bytes),
+                pty_manager,
+                action_tx,
+                pty_tx,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({
+                "ok": true,
+                "session_id": session_id,
+                "bytes": len,
+            }))
+        }
+
+        "session.status" => {
+            let session_id = resolve_session_target(state, params)?;
+            let session = state
+                .get_session(session_id)
+                .ok_or_else(|| "session not found".to_string())?;
+            let effective = state.effective_status(session_id);
+            let activity = match &effective {
+                Some(r) => match &r.activity {
+                    Activity::Working => "working",
+                    Activity::Idle => "idle",
+                    Activity::NeedsAttention(_) => "blocked",
+                    Activity::Exited => "stopped",
+                },
+                None => match session.status {
+                    SessionStatus::Running => "idle",
+                    SessionStatus::Stopped => "stopped",
+                    SessionStatus::Errored => "error",
+                },
+            };
+            Ok(json!({
+                "session_id": session.id,
+                "short_id": session.short_id(),
+                "workspace_id": session.workspace_id,
+                "status": match session.status {
+                    SessionStatus::Running => "running",
+                    SessionStatus::Stopped => "stopped",
+                    SessionStatus::Errored => "error",
+                },
+                "activity": activity,
+                "has_live_pty": state.system.pty_handles.contains_key(&session_id),
+                "resume_command": session.resume_hint.as_ref().map(|h| h.shell_command()),
+            }))
+        }
+
+        "session.run" => {
+            let command = str_param(params, "command")?.to_string();
+            let split = params
+                .get("split")
+                .and_then(Value::as_str)
+                .map(|s| s.to_ascii_lowercase());
+            if let Some(ref dir) = split {
+                if dir != "right" && dir != "below" {
+                    return Err(format!("invalid split direction `{dir}` (use `right` or `below`)"));
+                }
+            }
+            let cwd = params.get("cwd").and_then(Value::as_str).map(PathBuf::from);
+            let ws_id = if let Some(id_str) = params.get("workspace_id").and_then(Value::as_str) {
+                Uuid::parse_str(id_str).map_err(|_| "invalid UUID for `workspace_id`".to_string())?
+            } else if let Some(ref dir) = cwd {
+                let canonical = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+                state
+                    .data
+                    .workspaces
+                    .iter()
+                    .filter(|w| !w.global && canonical.starts_with(&w.path))
+                    .max_by_key(|w| w.path.as_os_str().len())
+                    .map(|w| w.id)
+                    .or_else(|| state.selected_workspace().map(|w| w.id))
+                    .ok_or_else(|| "no workspace available".to_string())?
+            } else {
+                state
+                    .selected_workspace()
+                    .map(|w| w.id)
+                    .ok_or_else(|| "no workspace selected".to_string())?
+            };
+
+            if let Some(idx) = state.data.workspaces.iter().position(|w| w.id == ws_id) {
+                state.ui.selected_workspace_idx = idx;
+                state.ws_ui_mut();
+            }
+            let ws_path = state
+                .get_workspace(ws_id)
+                .map(|w| w.path.clone())
+                .unwrap_or_default();
+
+            let before_ids: HashSet<Uuid> = state
+                .data
+                .sessions
+                .get(&ws_id)
+                .into_iter()
+                .flatten()
+                .map(|s| s.id)
+                .collect();
+            process_action(state, Action::CreateTerminal, pty_manager, action_tx, pty_tx)
+                .map_err(|e| e.to_string())?;
+            let created_id = state
+                .data
+                .sessions
+                .get(&ws_id)
+                .into_iter()
+                .flatten()
+                .find(|s| !before_ids.contains(&s.id))
+                .map(|s| s.id)
+                .ok_or_else(|| "failed to create terminal session".to_string())?;
+
+            if let Some(session) = state.get_session_mut(created_id) {
+                session.start_command = Some(command.clone());
+                if let Some(name) = params.get("name").and_then(Value::as_str) {
+                    if !name.trim().is_empty() {
+                        session.alias = Some(name.trim().to_string());
+                    }
+                }
+            }
+
+            let full_cmd = match cwd {
+                Some(ref dir) => {
+                    let canonical = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+                    if canonical != ws_path {
+                        format!(
+                            "cd {} && {}",
+                            crate::resume::shell_quote(&canonical.display().to_string()),
+                            command
+                        )
+                    } else {
+                        command.clone()
+                    }
+                }
+                None => command.clone(),
+            };
+
+            let tx = action_tx.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(240)).await;
+                let mut input = full_cmd.into_bytes();
+                input.push(b'\r');
+                let _ = tx.send(Action::SendInput(created_id, input));
+            });
+
+            if let Some(ref dir) = split {
+                emit_event(
+                    event_tx,
+                    "split_pane",
+                    json!({
+                        "session_id": created_id,
+                        "workspace_id": ws_id,
+                        "direction": dir,
+                    }),
+                );
+            } else if params.get("activate").and_then(Value::as_bool).unwrap_or(true) {
+                let _ = process_action(
+                    state,
+                    Action::ActivateSession(created_id),
+                    pty_manager,
+                    action_tx,
+                    pty_tx,
+                );
+            }
+
+            let short_id = state
+                .get_session(created_id)
+                .map(|s| s.short_id())
+                .unwrap_or_else(|| created_id.to_string().chars().take(8).collect());
+            Ok(json!({
+                "session_id": created_id,
+                "short_id": short_id,
+                "workspace_id": ws_id,
+                "split": split,
+            }))
+        }
+
         "session.history" => {
             let session_id = uuid_param(params, "session_id")?;
             let session = state
@@ -946,6 +1399,179 @@ fn handle_command(
                 })
                 .unwrap_or_default();
             Ok(json!({ "source": "terminal", "lines": lines }))
+        }
+
+        "session.thread" => {
+            let session_id = uuid_param(params, "session_id")?;
+            let session = state
+                .get_session(session_id)
+                .ok_or_else(|| "session not found".to_string())?;
+            let short_id = session.short_id();
+            let provider = match session.agent_type.command() {
+                "claude" => Some(crate::agent_tasks::Provider::Claude),
+                "codex" => Some(crate::agent_tasks::Provider::Codex),
+                "pi" => Some(crate::agent_tasks::Provider::Pi),
+                _ => None,
+            };
+            let log_path = session.journal_path.clone().or_else(|| {
+                let fmt = crate::scrollback::LogFormat::for_agent(&session.agent_type)?;
+                let conv = session.provider_session_id.as_deref()?;
+                crate::scrollback::log_path(fmt, conv)
+            });
+
+            let mut messages = Vec::new();
+            let source = if let (Some(prov), Some(path)) = (provider, log_path) {
+                crate::remote::thread::read_more(
+                    &path,
+                    prov,
+                    crate::remote::Cursor::default(),
+                    &mut messages,
+                );
+                if messages.len() > 250 {
+                    messages.drain(..messages.len() - 250);
+                }
+                "journal"
+            } else {
+                "terminal"
+            };
+
+            let screen_text = state
+                .system
+                .pty_handles
+                .get(&session_id)
+                .map(|h| h.screen_contents())
+                .or_else(|| {
+                    state
+                        .system
+                        .output_buffers
+                        .get(&session_id)
+                        .map(|p| p.screen().contents())
+                });
+            let prompt = screen_text
+                .as_deref()
+                .and_then(crate::remote::prompt::parse);
+
+            let tail: Vec<String> = if source == "terminal" {
+                screen_text
+                    .unwrap_or_default()
+                    .lines()
+                    .map(str::to_string)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+
+            let media: Vec<protocol::MediaDto> = state
+                .system
+                .remote_state
+                .lock()
+                .map(|snap| {
+                    snap.media
+                        .iter()
+                        .filter(|v| v.agent == short_id)
+                        .map(|v| protocol::MediaDto {
+                            id: v.id.clone(),
+                            agent: v.agent.clone(),
+                            name: v.name.clone(),
+                            kind: v.kind.clone(),
+                            poster: v.poster,
+                            at: v.at.clone(),
+                            url: format!("/api/media/{}", v.id),
+                            poster_url: v.poster.then(|| format!("/api/media/{}/poster", v.id)),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            Ok(json!({
+                "source": source,
+                "messages": messages,
+                "tail": tail,
+                "prompt": prompt,
+                "media": media,
+            }))
+        }
+
+        "session.submit_prompt" => {
+            let session_id = uuid_param(params, "session_id")?;
+            let text = str_param(params, "text")?.trim();
+            if text.is_empty() {
+                return Err("prompt cannot be empty".into());
+            }
+            if state.get_session(session_id).is_none() {
+                return Err("session not found".into());
+            }
+            crate::app::agent_input::submit_text(action_tx, session_id, text);
+            Ok(json!({ "ok": true }))
+        }
+
+        "session.answer_prompt" => {
+            let session_id = uuid_param(params, "session_id")?;
+            let key = str_param(params, "key")?;
+            let bytes = if key.eq_ignore_ascii_case("esc") {
+                vec![0x1b]
+            } else {
+                key.as_bytes().to_vec()
+            };
+            process_action(
+                state,
+                Action::SendInput(session_id, bytes),
+                pty_manager,
+                action_tx,
+                pty_tx,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({ "ok": true }))
+        }
+
+        "session.diff" => {
+            let session_id = uuid_param(params, "session_id")?;
+            let mode = params
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("working");
+            let session = state
+                .get_session(session_id)
+                .ok_or_else(|| "session not found".to_string())?;
+            let dir = session
+                .worktree_path
+                .clone()
+                .or_else(|| session.helper_workdir.clone())
+                .or_else(|| state.get_workspace(session.workspace_id).map(|w| w.path.clone()))
+                .ok_or_else(|| "workspace directory not found".to_string())?;
+            let diff = diff::compute_diff(&dir, mode)?;
+            serde_json::to_value(diff).map_err(|e| e.to_string())
+        }
+
+        "session.send_review" => {
+            let session_id = uuid_param(params, "session_id")?;
+            let raw = params
+                .get("comments")
+                .ok_or_else(|| "missing `comments` array".to_string())?;
+            let comments: Vec<diff::ReviewComment> =
+                serde_json::from_value(raw.clone()).map_err(|e| format!("invalid comments: {e}"))?;
+            if comments.is_empty() {
+                return Err("no review comments to send".into());
+            }
+            let delivery = params
+                .get("delivery")
+                .and_then(Value::as_str)
+                .unwrap_or("prompt");
+            let formatted = diff::format_review_prompt(&comments);
+            if delivery == "todo" {
+                let session = state
+                    .get_session_mut(session_id)
+                    .ok_or_else(|| "session not found".to_string())?;
+                let todo_id = session.todo_queue.add(formatted);
+                crate::app::handlers::save_state(state, "failed to save review todo");
+                Ok(json!({ "ok": true, "delivery": "todo", "todo_id": todo_id }))
+            } else {
+                if state.get_session(session_id).is_none() {
+                    return Err("session not found".into());
+                }
+                crate::app::agent_input::submit_text(action_tx, session_id, &formatted);
+                Ok(json!({ "ok": true, "delivery": "prompt" }))
+            }
         }
 
         "workspace.select" => {
@@ -1815,7 +2441,19 @@ mod tests {
                     let (tag, id, payload) = decode_pty_frame(&bin).unwrap();
                     assert_eq!(tag, TAG_PTY_REPLAY);
                     assert_eq!(id, sid);
-                    assert_eq!(payload, b"initial replay\r\n");
+                    assert!(
+                        payload.starts_with(b"\x1b[?2026h"),
+                        "replay snapshot should start with DEC 2026 sync begin"
+                    );
+                    assert!(
+                        payload.ends_with(b"\x1b[?2026l"),
+                        "replay snapshot should end with DEC 2026 sync end"
+                    );
+                    let replay_str = String::from_utf8_lossy(payload);
+                    assert!(
+                        replay_str.contains("initial replay"),
+                        "replay snapshot should contain rendered screen text, got: {replay_str:?}"
+                    );
                     got_replay = true;
                 }
                 WsMsg::Text(t) => {

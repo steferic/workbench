@@ -1,0 +1,325 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/widgets.py",
+  "name": "scope",
+  "surround": "surface.display",
+  "description": "The LFO's display, after Ableton's: the output scrolling from right to left, newest at the right edge. The line is a `plot` that the host fills from the LFO's own output function, so the picture is the value that the engine applies. Text appears only for a state that needs attention: off, waiting for a parameter to map, or no clock.",
+  "machine": {
+    "id": "scope",
+    "type": "parallel",
+    "states": {
+      "power": {
+        "initial": "on",
+        "states": {
+          "on": {
+            "on": {
+              "POWER.OFF": "off"
+            }
+          },
+          "off": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "POWER.ON": "on"
+            }
+          }
+        }
+      },
+      "trace": {
+        "initial": "live",
+        "states": {
+          "live": {
+            "on": {
+              "TRACE.HELD": "held"
+            }
+          },
+          "held": {
+            "on": {
+              "TRACE.LIVE": "live"
+            }
+          }
+        }
+      },
+      "learn": {
+        "initial": "idle",
+        "states": {
+          "idle": {
+            "on": {
+              "LEARN.ON": "learning"
+            }
+          },
+          "learning": {
+            "on": {
+              "LEARN.OFF": "idle"
+            }
+          }
+        }
+      },
+      "rate": {
+        "initial": "hz",
+        "states": {
+          "hz": {
+            "on": {
+              "RATE.SYNC": "sync"
+            }
+          },
+          "sync": {
+            "on": {
+              "RATE.HZ": "hz"
+            }
+          }
+        }
+      },
+      "clock": {
+        "initial": "stopped",
+        "states": {
+          "stopped": {
+            "on": {
+              "CLOCK.START": "running"
+            }
+          },
+          "running": {
+            "on": {
+              "CLOCK.STOP": "stopped"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 260,
+    "h": 44
+  },
+  "slots": {
+    "off": "off",
+    "learn": "click a parameter to map",
+    "noclock": "no clock — running at the Hz rate"
+  },
+  "parts": {
+    "bg": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        260,
+        44
+      ]
+    },
+    "centre": {
+      "kind": "box",
+      "rect": [
+        0,
+        21.5,
+        260,
+        1
+      ]
+    },
+    "wave": {
+      "kind": "plot",
+      "rect": [
+        0,
+        0,
+        260,
+        44
+      ],
+      "samples": 130,
+      "pad": 3
+    },
+    "status": {
+      "kind": "text",
+      "slot": "off",
+      "rect": [
+        4,
+        31,
+        252,
+        10
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9,
+      "on": "bg"
+    },
+    "hint": {
+      "kind": "text",
+      "slot": "learn",
+      "rect": [
+        4,
+        31,
+        252,
+        10
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9,
+      "on": "bg",
+      "pulse": "blink-learn"
+    }
+  },
+  "look": [
+    {
+      "part": "bg",
+      "set": {
+        "fill": "surface.display"
+      }
+    },
+    {
+      "part": "centre",
+      "set": {
+        "fill": "line.display"
+      }
+    },
+    {
+      "part": "wave",
+      "set": {
+        "stroke": "signal.primary",
+        "width": 1.75
+      }
+    },
+    {
+      "part": "status",
+      "set": {
+        "text": "text.display-label",
+        "hidden": true
+      }
+    },
+    {
+      "part": "hint",
+      "set": {
+        "text": "signal.primary",
+        "hidden": true
+      }
+    },
+    {
+      "when": "trace.held",
+      "part": "centre",
+      "set": {
+        "fill": "line.control"
+      }
+    },
+    {
+      "when": [
+        "rate.sync",
+        "clock.stopped"
+      ],
+      "part": "status",
+      "set": {
+        "slot": "noclock",
+        "hidden": false
+      }
+    },
+    {
+      "when": "learn.learning",
+      "part": "hint",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "learn.learning",
+      "part": "status",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "power.off",
+      "part": "wave",
+      "set": {
+        "stroke": "state.inactive"
+      }
+    },
+    {
+      "when": "power.off",
+      "part": "status",
+      "set": {
+        "slot": "off",
+        "text": "state.inactive",
+        "hidden": false
+      }
+    },
+    {
+      "when": "power.off",
+      "part": "hint",
+      "set": {
+        "hidden": true
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "centre",
+      "token": "hover"
+    },
+    {
+      "part": "wave",
+      "token": "hover"
+    },
+    {
+      "part": "status",
+      "token": "swap"
+    },
+    {
+      "part": "hint",
+      "token": "swap"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Running",
+      "why": "The wave scrolls at the Hz rate.",
+      "state": [
+        "power.on",
+        "trace.live",
+        "learn.idle",
+        "rate.hz"
+      ]
+    },
+    {
+      "name": "Held",
+      "why": "Hold freezes the output: the line is flat.",
+      "state": [
+        "trace.held",
+        "power.on"
+      ]
+    },
+    {
+      "name": "Waiting to map",
+      "why": "The status text breathes until the user clicks a parameter.",
+      "state": [
+        "learn.learning",
+        "power.on"
+      ]
+    },
+    {
+      "name": "Synced, no clock",
+      "why": "Sync waits for Live's clock, and the wave runs at the Hz rate.",
+      "state": [
+        "rate.sync",
+        "clock.stopped",
+        "power.on",
+        "learn.idle"
+      ]
+    },
+    {
+      "name": "Synced",
+      "why": "The wave is locked to the clock.",
+      "state": [
+        "rate.sync",
+        "clock.running",
+        "power.on"
+      ]
+    },
+    {
+      "name": "Off",
+      "why": "The device is bypassed: the line freezes and takes the inactive colour.",
+      "state": [
+        "power.off"
+      ]
+    }
+  ],
+  "invariants": [],
+  "ignore": [],
+  "still": []
+}

@@ -1,0 +1,14 @@
+{
+  "schema": "dsm-visual-pattern-v1",
+  "id": "contours",
+  "name": "Flow contours",
+  "description": "Parallel lines bend through a continuous flow field.",
+  "renderer": "contours",
+  "role": "signal.primary",
+  "params": {
+    "speed": 0.35,
+    "amount": 0.55,
+    "spread": 0.65,
+    "detail": 8
+  }
+}

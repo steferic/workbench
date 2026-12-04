@@ -1,0 +1,11 @@
+{
+  "schema": "dsm-project-v2",
+  "adapter": "web",
+  "components": "design/components",
+  "systems": "design/systems",
+  "hosts": {
+    "web": "design/hosts"
+  },
+  "tests": "design/tests",
+  "assets": "assets"
+}

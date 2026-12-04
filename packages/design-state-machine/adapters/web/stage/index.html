@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>State Stage</title>
+<style>
+:root { --bg: #fff; --ink: #16150f; --quiet: #5c5a53; --rule: #e4e2da; --accent: #2f6feb; --side: #faf9f6; --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+.app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+@media (max-width: 760px) { .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; } .side { max-height: 40vh; } }
+.side { background: var(--side); border-right: 1px solid var(--rule); overflow-y: auto; padding: 22px 14px 40px; }
+.side header { padding: 0 8px 14px; }
+.pickLabel { display: block; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); margin: 10px 0 4px; }
+.side h1 { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--quiet); margin: 0 0 8px; font-weight: 600; }
+select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 5px 8px; }
+select:focus-visible, button:focus-visible, .stagehost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.side select { width: 100%; font-weight: 600; font-size: 15px; padding: 7px 10px; }
+h2 { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--quiet); margin: 18px 8px 6px; font-weight: 600; }
+.story { position: relative; display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px; padding: 9px 10px 9px 26px; cursor: pointer; color: inherit; font: inherit; transition: background .15s; }
+.story:hover { background: rgba(0,0,0,.04); }
+.story::before { content: ""; position: absolute; left: 10px; top: 15px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--quiet); transition: background .2s, border-color .2s, transform .2s; }
+.story.on::before { background: var(--ink); border-color: var(--ink); transform: scale(1.15); }
+.story b { display: block; font-weight: 550; }
+.story span { display: block; color: var(--quiet); font-size: 12.5px; margin-top: 1px; }
+.story.on { background: rgba(0,0,0,.05); }
+details { margin: 4px 0 0; }
+summary { cursor: pointer; color: var(--quiet); font-size: 12.5px; padding: 8px 10px; border-radius: 8px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "▸ "; }
+details[open] summary::before { content: "▾ "; }
+.mini { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; color: var(--quiet); font: 11.5px/1.35 ui-monospace, Menlo, monospace; }
+.mini:hover { background: rgba(0,0,0,.04); color: var(--ink); }
+.mini.on { color: var(--ink); background: rgba(0,0,0,.06); }
+main { position: relative; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+.bar { display: flex; justify-content: flex-end; gap: 14px; padding: 16px 22px; color: var(--quiet); font-size: 12.5px; }
+.bar label { display: flex; gap: 6px; align-items: center; }
+.bar select { padding: 3px 6px; font-size: 12.5px; }
+.stage { display: grid; place-items: center; padding: 20px; min-height: 340px; }
+.stagebox { position: relative; }
+.stagehost { outline: none; border-radius: 12px; }
+.stagebox svg { display: block; overflow: visible; }
+.stagebox [data-part="card"] { filter: drop-shadow(0 18px 40px rgba(20,20,10,.07)) drop-shadow(0 2px 6px rgba(20,20,10,.04)); }
+.stagebox svg text { user-select: none; }
+.field-input { position: absolute; background: transparent; border: 0; outline: 0; padding: 0 0 0 0; color: transparent; caret-color: var(--ink); font: inherit; }
+.field-input::placeholder { color: transparent; }
+.field-input:disabled { pointer-events: none; }
+.hostbar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 0 24px 8px; min-height: 30px; font-size: 12.5px; color: var(--quiet); }
+.hostbar button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--accent); border-radius: 999px; padding: 3px 11px; cursor: pointer; }
+.hostbar button:hover { background: rgba(255,255,255,.06); }
+.hostbar .readout { font: 11.5px ui-monospace, Menlo, monospace; }
+.caption { text-align: center; color: var(--quiet); font-size: 12.5px; padding: 0 24px 6px; min-height: 22px; }
+.caption code { font: 11.5px ui-monospace, Menlo, monospace; color: var(--ink); background: rgba(0,0,0,.045); padding: 1px 6px; border-radius: 5px; }
+.events { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 24px 26px; }
+.events button { font: 11.5px ui-monospace, Menlo, monospace; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 999px; padding: 4px 10px; cursor: pointer; transition: background .15s, opacity .15s; }
+.events button:hover:not(:disabled) { background: rgba(0,0,0,.05); }
+.events button:disabled { opacity: .32; cursor: default; }
+.bar button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 3px 10px; cursor: pointer; }
+.bar button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.debug-drawer { border-top: 1px solid var(--rule); background: var(--side); padding: 14px 20px; max-height: 44vh; overflow: auto; display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+@media (max-width: 960px) { .debug-drawer { grid-template-columns: 1fr; } }
+.debug-box { border: 1px solid var(--rule); border-radius: 10px; background: var(--bg); padding: 10px 12px; min-width: 0; }
+.debug-box h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); display: flex; justify-content: space-between; align-items: center; }
+.graph-wrap { overflow: auto; max-height: 240px; }
+.graph-wrap svg { display: block; }
+.g-node { cursor: pointer; }
+.g-node rect { fill: var(--side); stroke: var(--rule); stroke-width: 1.2; rx: 6; }
+.g-node.active rect { stroke: var(--accent); stroke-width: 2.2; }
+.g-node.twin rect { stroke-dasharray: 3 2; }
+.g-node text { fill: var(--ink); font: 10px ui-monospace, Menlo, monospace; pointer-events: none; }
+.g-edge { cursor: pointer; }
+.g-edge path { fill: none; stroke: var(--quiet); stroke-opacity: .45; stroke-width: 1.2; }
+.g-edge:hover path, .g-edge.active path { stroke: var(--accent); stroke-opacity: 1; stroke-width: 2; }
+.g-edge text { fill: var(--quiet); font: 9px ui-monospace, Menlo, monospace; }
+.g-edge:hover text { fill: var(--ink); }
+.findings-list { display: grid; gap: 6px; max-height: 240px; overflow: auto; }
+.finding-card { text-align: left; width: 100%; background: var(--side); border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 7px; padding: 7px 9px; cursor: pointer; color: var(--ink); font: 11.5px/1.4 var(--font); }
+.finding-card.err { border-left-color: #d9534f; }
+.finding-card.warn { border-left-color: #d99b26; }
+.finding-card:hover { border-color: var(--accent); }
+.finding-card code { font: 10.5px ui-monospace, Menlo, monospace; font-weight: 600; }
+.finding-card small { display: block; color: var(--quiet); margin-top: 3px; font-size: 10.5px; }
+.part-pin { outline: 2.5px solid #ff5252 !important; filter: drop-shadow(0 0 6px rgba(255, 82, 82, 0.8)); }
+.compare-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; justify-items: center; width: 100%; max-width: 1100px; }
+.compare-cell { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--side); min-width: 0; }
+.compare-cell h4 { margin: 0; font: 10.5px ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); }
+.curve-box { width: 100%; max-width: 220px; height: 48px; }
+[hidden]{display:none!important}#shapeFrame{width:100%;height:100vh;border:0;background:#17191a}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <header><h1>State stage</h1>
+      <label class="pickLabel" for="pickDevice">Ableton devices</label><select id="pickDevice" aria-label="Ableton device"></select>
+      <label class="pickLabel" for="pickNode">Camera nodes</label><select id="pickNode" aria-label="Camera node"></select>
+      <label class="pickLabel" for="pickMore">More camera effects (generated)</label><select id="pickMore" aria-label="Generated camera effect"></select>
+      <label class="pickLabel" for="pickShape">Shape animations</label><select id="pickShape" aria-label="Shape animation"></select>
+      <label class="pickLabel" for="pick">Components</label><select id="pick" aria-label="Component"></select></header>
+    <div id="stateDetails"><h2>Stories</h2>
+    <div id="stories"></div>
+    <h2 style="margin-top:22px">Every state</h2>
+    <details id="all"><summary id="allsum"></summary><div id="alllist"></div></details></div>
+  </aside>
+  <main id="componentMain">
+    <div class="bar">
+      <span id="variantBar" hidden></span>
+      <label>Theme <select id="theme" aria-label="Colour theme"></select></label>
+      <label>Speed <select id="speed"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option><option value="0.1">⅒×</option></select></label>
+      <label>Motion <select id="mode"><option value="full">Full</option><option value="reduced">Reduced</option><option value="static">Static</option></select></label>
+      <button id="toggleCompare" type="button" aria-pressed="false" title="Compare Full, Reduced and Static motion side by side">3-up Motion</button>
+      <button id="toggleDebug" type="button" aria-pressed="false" title="Interactive statechart graph and check counterexample debugger">Debugger</button>
+    </div>
+    <div class="stage"><div class="stagebox" id="box"></div></div>
+    <div>
+      <div class="hostbar" id="hostbar"></div>
+      <div class="caption" id="caption"></div>
+      <div class="events" id="events"></div>
+      <section class="debug-drawer" id="debugDrawer" hidden>
+        <div class="debug-box">
+          <h3><span>Statechart Graph</span><span id="graphMeta"></span></h3>
+          <div class="graph-wrap" id="graphWrap"></div>
+        </div>
+        <div class="debug-box">
+          <h3><span>Check &amp; Counterexamples</span><span id="checkMeta"></span></h3>
+          <div class="findings-list" id="findingsList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <iframe id="shapeFrame" title="Shape animation preview" hidden></iframe>
+</div>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>

@@ -1,0 +1,532 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/widgets.py",
+  "name": "knob",
+  "description": "A panel knob, as on Ableton's device panel: a label above, a ring with the value arc and a pointer, the value below. A vertical drag changes the value (Shift for fine). The parameter owns the value; this machine owns the interaction and the polarity. Its `hit` part is what the pointer touches.",
+  "machine": {
+    "id": "knob",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "drag",
+              "DISABLE": "rest"
+            }
+          },
+          "drag": {
+            "on": {
+              "POINTER_UP": "hover",
+              "CANCEL": "hover",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ADJUST": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      },
+      "polarity": {
+        "initial": "unipolar",
+        "states": {
+          "unipolar": {
+            "on": {
+              "POLARITY.BIPOLAR": "bipolar"
+            }
+          },
+          "bipolar": {
+            "on": {
+              "POLARITY.UNIPOLAR": "unipolar"
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 48,
+    "h": 60
+  },
+  "slots": {
+    "label": "Rate",
+    "value": "1.00 Hz"
+  },
+  "values": {
+    "value": {
+      "min": 0,
+      "max": 1,
+      "default": 0.5
+    }
+  },
+  "parts": {
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        0,
+        0,
+        48,
+        12
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 10
+    },
+    "bg": {
+      "kind": "box",
+      "rect": [
+        9.5,
+        15.5,
+        29,
+        29
+      ],
+      "radius": 14.5
+    },
+    "track": {
+      "kind": "arc",
+      "center": [
+        24,
+        30
+      ],
+      "r": 13,
+      "start": -135,
+      "sweep": 0.75
+    },
+    "arc": {
+      "kind": "arc",
+      "center": [
+        24,
+        30
+      ],
+      "r": 13,
+      "start": -135,
+      "sweep": 0
+    },
+    "needle": {
+      "kind": "path",
+      "points": [
+        [
+          24,
+          30
+        ],
+        [
+          24,
+          19
+        ]
+      ],
+      "pivot": [
+        24,
+        30
+      ]
+    },
+    "readout": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        0,
+        47,
+        48,
+        12
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 10
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "bg",
+      "outset": 2
+    },
+    "hit": {
+      "kind": "box",
+      "rect": [
+        9,
+        15,
+        30,
+        30
+      ],
+      "radius": 15
+    }
+  },
+  "look": [
+    {
+      "part": "label",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "part": "bg",
+      "set": {
+        "fill": "surface.raised"
+      }
+    },
+    {
+      "part": "track",
+      "set": {
+        "stroke": "line.display",
+        "width": 3
+      }
+    },
+    {
+      "part": "arc",
+      "set": {
+        "stroke": "signal.secondary",
+        "width": 3,
+        "start": -135,
+        "sweep": {
+          "input": "value",
+          "scale": 0.75,
+          "min": 0
+        }
+      }
+    },
+    {
+      "part": "needle",
+      "set": {
+        "stroke": "signal.secondary",
+        "width": 1.5,
+        "rotate": {
+          "input": "value",
+          "scale": 270,
+          "offset": -135
+        }
+      }
+    },
+    {
+      "part": "readout",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "polarity.bipolar",
+      "part": "arc",
+      "set": {
+        "start": 0,
+        "sweep": {
+          "input": "value",
+          "scale": 0.375
+        }
+      }
+    },
+    {
+      "when": "polarity.bipolar",
+      "part": "needle",
+      "set": {
+        "stroke": "text.surface",
+        "rotate": {
+          "input": "value",
+          "scale": 135
+        }
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "track",
+      "set": {
+        "stroke": "line.control"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "track",
+      "set": {
+        "stroke": "line.control"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "arc",
+      "set": {
+        "stroke": "signal.primary"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "readout",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "arc",
+      "set": {
+        "stroke": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "needle",
+      "set": {
+        "stroke": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "readout",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "track",
+      "token": "hover"
+    },
+    {
+      "part": "arc",
+      "token": "spring-morph"
+    },
+    {
+      "part": "needle",
+      "token": "spring-morph"
+    },
+    {
+      "part": "readout",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "adjust",
+      "pointer": [
+        "POINTER_DOWN"
+      ],
+      "keyboard": [
+        "KEY_ADJUST"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "ArrowUp",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowLeft",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowRight",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "Home",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "End",
+      "event": "KEY_ADJUST"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "The default look.",
+      "state": [
+        "interaction.rest",
+        "polarity.unipolar",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the knob: the ring brightens.",
+      "state": [
+        "interaction.hover"
+      ]
+    },
+    {
+      "name": "Dragging",
+      "why": "The value arc takes the accent colour.",
+      "state": [
+        "interaction.drag"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus. The ring must show.",
+      "state": [
+        "focus.focused",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Bipolar",
+      "why": "The arc runs from 12 o'clock to the value, either way: Offset.",
+      "state": [
+        "polarity.bipolar",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off: every mark takes the inactive colour.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.drag"
+      ],
+      "why": "DISABLE sends drag back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "interaction.rest",
+      "why": "There is no drag to cancel."
+    },
+    {
+      "event": "KEY_ADJUST",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.drag",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_LEAVE",
+      "when": "interaction.drag",
+      "why": "A drag continues outside the widget until the pointer is released."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": []
+}

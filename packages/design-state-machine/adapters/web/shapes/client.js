@@ -1,0 +1,37 @@
+/* global DSM */
+(async function () {
+    'use strict';
+    const embedded=typeof SHAPE_DATA==='object'?SHAPE_DATA:null;
+    const $=id=>document.getElementById(id),catalog=embedded?embedded.catalog:await fetch('/catalog.json').then(r=>r.json()),cache=new Map();
+    if(embedded)DSM.generativeOps.glyphs=embedded.glyphs;
+    else {const response=await fetch('/glyphs.json');if(response.ok)DSM.generativeOps.glyphs=await response.json();}
+    const preview=id=>embedded?embedded.previews[id]:'/previews/'+encodeURIComponent(id)+'.svg';
+    let recipe,player,params={},time=0,playing=false,last=0,request=0,overview=false,selection=0,rendered=0,compactAt=-Infinity,view=null,phaseOffset=0,tempo=60;
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    const getRecipe=async id=>{if(!cache.has(id))cache.set(id,embedded?embedded.recipes[id]:await fetch('/recipes/'+encodeURIComponent(id)+'.json').then(r=>{if(!r.ok)throw new Error('Could not load '+id);return r.json();}));return cache.get(id);};
+    function pause(){playing=false;$('play').textContent='Play';$('play').setAttribute('aria-label','Play animation');cancelAnimationFrame(request);last=0;}
+    function render(){if(!player)return;const start=performance.now(),motion={mode:$('modulate').value,depth:Number($('depth').value)/100,bpm:60};
+        try{const frame=player.frame(time*tempo/60+phaseOffset,params,motion);if(!view)view=DSM.shapeView.create($('art'));view.draw(frame);if(!playing||performance.now()-compactAt>100){compactAt=performance.now();const marks=player.marks(time*tempo/60+phaseOffset,params,{w:220,h:120,pad:6,width:0.65},motion);$('compact').innerHTML=DSM.web.svg({size:{w:220,h:120},items:[{part:'pattern',kind:'marks',rect:[0,0,220,120],marks,opacity:1}]},{color:role=>role==='surface.display'?'var(--shape-ground)':'var(--accent)'});} $('status').className='status';$('status').textContent=`${player.profile.name} · ${(performance.now()-start).toFixed(1)} ms · Stable framing`;}catch(error){pause();$('status').className='status error';$('status').textContent=error.message;}
+        $('clock').value=time.toFixed(2)+' s';$('scrub').value=String(time%30);rendered=performance.now();
+    }
+    function tick(now){if(!playing)return;if(last)time+=(now-last)/1000*Number($('speed').value);last=now;render();request=requestAnimationFrame(tick);}
+    function controls(){params=Object.fromEntries(recipe.controls.map(c=>[c.key,c.value]));$('controls').replaceChildren();$('modulate').replaceChildren(...player.profile.modes.map(m=>new Option(m[0].toUpperCase()+m.slice(1),m)),new Option('Still','still'));$('motionFamily').textContent=player.profile.name;
+        for(const c of player.controls){const label=document.createElement('label');label.className='control';const top=document.createElement('span'),name=document.createElement('span'),output=document.createElement('output');name.textContent=c.label+(c.motion==='structure'?' · setup':'');output.value=String(c.value);top.append(name,output);const input=document.createElement('input');input.setAttribute('aria-label',c.label);if(typeof c.value==='number'){input.type='range';input.min=c.min;input.max=c.max;input.step=c.step;input.value=c.value;if(c.motion==='form')$('modulate').add(new Option(c.label,'form:'+c.key));}else{input.type='text';input.value=c.value;}input.addEventListener('input',()=>{params[c.key]=input.type==='range'?Number(input.value):input.value;output.value=input.value;if(c.motion==='structure'){pause();time=0;phaseOffset=0;}render();});label.append(top,input);$('controls').append(label);}
+    }
+    async function choose(id){const ticket=++selection;pause();overview=false;$('grid').hidden=true;$('canvases').hidden=false;const loaded=await getRecipe(id);if(ticket!==selection)return;recipe=loaded;view=null;compactAt=-Infinity;player=DSM.generativeMotion.create(recipe);time=0;phaseOffset=0;controls();$('title').textContent=recipe.name;$('source').href=recipe.source;$('ordinal').textContent=String(catalog.findIndex(p=>p.id===id)+1).padStart(2,'0')+' / '+catalog.length;$('reference').src=preview(id);$('shapeSelect').value=id;document.querySelectorAll('#patterns button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.id===id)));history.replaceState(null,'','#'+id);if(parent!==window)parent.postMessage({type:'dsm-shape',id},'*');render();}
+    function list(){const term=$('search').value.toLowerCase();$('patterns').replaceChildren();for(const p of catalog.filter(p=>p.name.toLowerCase().includes(term))){const b=document.createElement('button');b.textContent=p.name;b.dataset.id=p.id;b.setAttribute('aria-current',String(recipe?.id===p.id));b.onclick=()=>choose(p.id).catch(report);$('patterns').append(b);}}
+    function report(error){pause();$('status').className='error';$('status').textContent=error.message;}
+    $('search').oninput=list;
+    $('play').onclick=()=>{if(playing){pause();return;}playing=true;$('play').textContent='Pause';$('play').setAttribute('aria-label','Pause animation');last=0;request=requestAnimationFrame(tick);};
+    $('reset').onclick=()=>{pause();time=0;phaseOffset=0;render();};$('defaults').onclick=()=>{controls();render();};
+    $('scrub').oninput=()=>{pause();time=Number($('scrub').value);render();};
+    $('modulate').onchange=render;$('bpm').oninput=()=>{const next=Number($('bpm').value);phaseOffset+=time*(tempo-next)/60;tempo=next;$('bpmValue').value=$('bpm').value+' BPM';render();};$('depth').oninput=()=>{$('depthValue').value=$('depth').value+'%';render();};
+    $('compare').onclick=()=>{const show=$('referencePane').hidden;$('referencePane').hidden=!show;$('canvases').classList.toggle('compare',show);$('compare').setAttribute('aria-pressed',String(show));};
+    $('overview').onclick=async()=>{if(overview){$('grid').hidden=true;$('canvases').hidden=false;overview=false;view=null;render();return;}pause();overview=true;$('canvases').hidden=true;$('grid').hidden=false;$('grid').replaceChildren();for(const item of catalog){if(!overview)break;const article=document.createElement('article'),thumb=document.createElement('div'),button=document.createElement('button'),caption=document.createElement('div');thumb.className='thumb';caption.className='badge';caption.textContent='Local / reference';button.textContent=item.name;button.onclick=()=>choose(item.id).catch(report);article.append(thumb,caption,button);$('grid').append(article);try{const r=await getRecipe(item.id);thumb.innerHTML=DSM.generative.create(r).svg(0);const image=document.createElement('img');image.src=preview(item.id);image.alt=item.name+' reference';image.loading='lazy';thumb.append(image);}catch(e){caption.textContent=e.message;caption.className='error';}await new Promise(resolve=>requestAnimationFrame(resolve));}};
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});reduced.addEventListener('change',()=>{if(reduced.matches)pause();});
+    $('shapeSelect').replaceChildren(...catalog.map(p=>new Option(p.name,p.id)));
+    $('shapeSelect').onchange=()=>choose($('shapeSelect').value).catch(report);
+    window.addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(catalog.some(p=>p.id===id))choose(id).catch(report);});
+    if(new URLSearchParams(location.search).has('embed'))document.documentElement.classList.add('embedded');
+    list();await choose(catalog.find(p=>p.id===location.hash.slice(1))?.id||'lissajous_field');
+})().catch(error=>{document.getElementById('status').textContent=error.message;});

@@ -31,6 +31,7 @@ type StatusListener = (connected: boolean, error: string | null) => void;
 
 export class DaemonClient {
   private ws: WebSocket | null = null;
+  private connectSeq = 0;
   private info: DaemonConnectionInfo | null = null;
   private nextId = 1;
   private pending = new Map<
@@ -60,14 +61,34 @@ export class DaemonClient {
     await this.attemptConnect();
   }
 
+  private detachAndClose(ws: WebSocket | null): void {
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    try {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+    } catch {
+      // ignore close errors on already-closed sockets
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.connectSeq += 1;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.ws?.close();
+    this.detachAndClose(this.ws);
     this.ws = null;
+    for (const [, p] of this.pending) {
+      p.reject(new Error("Connection disposed"));
+    }
+    this.pending.clear();
   }
 
   onSnapshot(fn: SnapshotListener): () => void {
@@ -176,8 +197,19 @@ export class DaemonClient {
 
   private async attemptConnect(): Promise<void> {
     if (this.disposed) return;
+    const seq = ++this.connectSeq;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    // Always tear down any existing socket before opening a new one so we never
+    // end up with two live WebSockets double-delivering PTY output frames.
+    this.detachAndClose(this.ws);
+    this.ws = null;
+
     try {
       const info = await this.resolveConnectionInfo();
+      if (this.disposed || seq !== this.connectSeq) return;
       this.info = info;
       const url = `ws://127.0.0.1:${info.port}/ws?token=${encodeURIComponent(info.token)}`;
       const ws = new WebSocket(url);
@@ -185,6 +217,10 @@ export class DaemonClient {
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.disposed || this.ws !== ws) {
+          this.detachAndClose(ws);
+          return;
+        }
         this.emitStatus(true, null);
         // Re-subscribe all mounted terminal panes after reconnect.
         for (const sessionId of this.ptyListeners.keys()) {
@@ -193,6 +229,7 @@ export class DaemonClient {
       };
 
       ws.onmessage = (ev) => {
+        if (this.disposed || this.ws !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
           const view = new Uint8Array(ev.data);
           if (view.length < 17) return;
@@ -242,18 +279,21 @@ export class DaemonClient {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
+        this.ws = null;
         for (const [, p] of this.pending) {
           p.reject(new Error("Connection closed"));
         }
         this.pending.clear();
         this.emitStatus(false, "Reconnecting to workbench daemon...");
-        if (!this.disposed) {
+        if (!this.disposed && seq === this.connectSeq) {
           this.reconnectTimer = window.setTimeout(() => {
             void this.attemptConnect();
           }, 1000);
         }
       };
     } catch (err) {
+      if (this.disposed || seq !== this.connectSeq) return;
       const msg = err instanceof Error ? err.message : String(err);
       this.emitStatus(false, msg);
       if (!this.disposed) {

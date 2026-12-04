@@ -129,6 +129,7 @@ pub fn from_osc(payload: &[u8]) -> Option<OscStatus> {
     let payload = std::str::from_utf8(payload).ok()?;
     let mut state = None;
     let mut kind = "";
+    let mut app: Option<&str> = None;
     let mut message = None;
     for (key, value) in payload.split(':').filter_map(|field| field.split_once('=')) {
         let value = value.trim();
@@ -138,6 +139,7 @@ pub fn from_osc(payload: &[u8]) -> Option<OscStatus> {
             "id" => return None,
             "state" => state = Some(value),
             "kind" => kind = value,
+            "app" if !value.is_empty() => app = Some(value),
             "msg" => message = Some(value),
             _ => {}
         }
@@ -147,7 +149,7 @@ pub fn from_osc(payload: &[u8]) -> Option<OscStatus> {
         "clear" => return Some(OscStatus::Clear),
         "working" => Activity::Working,
         "done" | "idle" => Activity::Idle,
-        "error" => Activity::NeedsAttention(Attention::Input),
+        "error" | "failed" => Activity::NeedsAttention(Attention::Input),
         "blocked" => Activity::NeedsAttention(match kind {
             "permission" => Attention::Permission,
             "question" => Attention::Question,
@@ -164,7 +166,13 @@ pub fn from_osc(payload: &[u8]) -> Option<OscStatus> {
         if text.chars().any(char::is_control) {
             return None;
         }
-        text
+        if let Some(app_name) = app {
+            format!("{app_name}: {text}")
+        } else {
+            text
+        }
+    } else if let Some(app_name) = app {
+        format!("{app_name}: {state}")
     } else {
         format!("Terminal reports {state}")
     };

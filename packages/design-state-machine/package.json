@@ -1,0 +1,43 @@
+{
+  "name": "design-state-machine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A state-first design system: statecharts, role tokens, motion tokens and component looks, with adapters per platform.",
+  "main": "index.js",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node tools/test.js",
+    "test:all": "node tools/test.js --all",
+    "bundle:max": "node adapters/max/tools/bundle.js",
+    "css": "node adapters/web/tokens-css.js",
+    "gallery": "node adapters/web/gallery.js",
+    "vendor:pmath": "node tools/vendor-pmath.js",
+    "vendor:dialkit": "node tools/vendor-dialkit.js",
+    "check": "node tools/check.js",
+    "new:component": "node tools/new-component.js",
+    "stage": "node adapters/web/stage.js",
+    "dom": "node tools/dom.js",
+    "shapes:import": "python3 tools/shapes/import.py",
+    "shapes:lab": "node tools/shapes/serve.js",
+    "shapes:check": "node --test tests/generative.test.js tests/generative-motion.test.js",
+    "canvas": "node adapters/canvas/server.js",
+    "vendor": "node tools/vendor.js",
+    "canvas:higgsfield": "node adapters/canvas/server.js --project examples/higgsfield-workflows --port 4196",
+    "canvas:mcp": "node adapters/canvas/mcp.js",
+    "design:mcp": "node adapters/design/mcp.js",
+    "dsm": "node tools/dsm.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "dialkit": "2.0.2",
+    "esbuild": "0.28.2",
+    "math": "0.1.0",
+    "opentype.js": "^2.0.0"
+  },
+  "bin": {
+    "dsm-canvas": "adapters/canvas/server.js",
+    "dsm-canvas-mcp": "adapters/canvas/mcp.js"
+  }
+}

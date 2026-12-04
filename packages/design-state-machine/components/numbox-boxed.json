@@ -1,0 +1,342 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/widgets.py",
+  "name": "numbox-boxed",
+  "description": "A light numbox on the device panel, in a raised box with a border: the Phase field of the LFO. A vertical drag changes the value. The box is its own `hit` part.",
+  "machine": {
+    "id": "numbox-boxed",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "drag",
+              "DISABLE": "rest"
+            }
+          },
+          "drag": {
+            "on": {
+              "POINTER_UP": "hover",
+              "CANCEL": "hover",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ADJUST": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 58,
+    "h": 16
+  },
+  "slots": {
+    "value": "0 %"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        58,
+        16
+      ],
+      "radius": "compact",
+      "boundary": true
+    },
+    "readout": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        0,
+        0,
+        58,
+        16
+      ],
+      "align": "center",
+      "type": "caption",
+      "size": 10,
+      "on": "body"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "body",
+      "outset": 1.5
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.raised",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "part": "readout",
+      "set": {
+        "text": "text.surface"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "body",
+      "set": {
+        "stroke": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "interaction.drag",
+      "part": "body",
+      "set": {
+        "stroke": "signal.secondary"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "body",
+      "set": {
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "readout",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "part": "readout",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "body",
+  "intents": [
+    {
+      "name": "adjust",
+      "pointer": [
+        "POINTER_DOWN"
+      ],
+      "keyboard": [
+        "KEY_ADJUST"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "ArrowUp",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowLeft",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowRight",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "Home",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "End",
+      "event": "KEY_ADJUST"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "A raised box with a value in percent.",
+      "state": [
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The border lightens.",
+      "state": [
+        "interaction.hover"
+      ]
+    },
+    {
+      "name": "Dragging",
+      "why": "The border takes the cyan modulation colour.",
+      "state": [
+        "interaction.drag"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.drag"
+      ],
+      "why": "DISABLE sends drag back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "interaction.rest",
+      "why": "There is no drag to cancel."
+    },
+    {
+      "event": "KEY_ADJUST",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.drag",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_LEAVE",
+      "when": "interaction.drag",
+      "why": "A drag continues outside the widget until the pointer is released."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": []
+}

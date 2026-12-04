@@ -1,0 +1,54 @@
+{
+  "description": "For devices that play in time. `armed` waits for a boundary before it starts; `running.queued` plays but has a change that waits for the next boundary (a restart, a new pattern, a pending chord). The engine sends BOUNDARY when the boundary arrives. `done` is a one-shot run that reached its end (Loop off); START plays it again. ARM while running means the host transport stopped but the device still wants to play: it waits again.",
+  "initial": "stopped",
+  "states": {
+    "stopped": {
+      "on": {
+        "ARM": "armed",
+        "START": "running"
+      }
+    },
+    "armed": {
+      "on": {
+        "START": "running",
+        "BOUNDARY": "running",
+        "DISARM": "stopped",
+        "STOP": "stopped"
+      },
+      "tags": [
+        "waiting"
+      ]
+    },
+    "running": {
+      "initial": "playing",
+      "on": {
+        "STOP": "stopped",
+        "FINISH": "done",
+        "ARM": "armed"
+      },
+      "states": {
+        "playing": {
+          "on": {
+            "QUEUE": "queued"
+          }
+        },
+        "queued": {
+          "on": {
+            "BOUNDARY": "playing",
+            "UNQUEUE": "playing"
+          },
+          "tags": [
+            "waiting"
+          ]
+        }
+      }
+    },
+    "done": {
+      "on": {
+        "START": "running",
+        "STOP": "stopped",
+        "ARM": "armed"
+      }
+    }
+  }
+}

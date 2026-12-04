@@ -1,0 +1,28 @@
+{
+  "type": {
+    "document": {
+      "size": 46,
+      "use": "Workflow document"
+    },
+    "heading": {
+      "size": 26,
+      "use": "Workflow heading"
+    },
+    "number": {
+      "size": 32,
+      "use": "Workflow number"
+    },
+    "body": {
+      "size": 20,
+      "use": "Workflow body"
+    },
+    "note": {
+      "size": 16,
+      "use": "Workflow note"
+    },
+    "kicker": {
+      "size": 16,
+      "use": "Workflow kicker"
+    }
+  }
+}

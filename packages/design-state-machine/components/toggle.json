@@ -1,0 +1,424 @@
+{
+  "schema": "dsm-component-v1",
+  "name": "toggle",
+  "description": "A persistent on/off state. The adapter sends VALUE_ON or VALUE_OFF when the parameter reports its value; a click or a key sends a gesture to the parameter, never a value to this machine.",
+  "machine": {
+    "id": "toggle",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "value": {
+        "initial": "off",
+        "states": {
+          "off": {
+            "on": {
+              "VALUE_ON": "on"
+            }
+          },
+          "on": {
+            "on": {
+              "VALUE_OFF": "off"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": "availability.enabled"
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 120,
+    "h": 32
+  },
+  "slots": {
+    "label": "Freeze"
+  },
+  "parts": {
+    "body": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        120,
+        32
+      ],
+      "radius": "control",
+      "boundary": true
+    },
+    "text": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        0,
+        0,
+        120,
+        32
+      ],
+      "align": "center",
+      "type": "label",
+      "on": "body"
+    },
+    "focus": {
+      "kind": "ring",
+      "around": "body",
+      "outset": 3
+    }
+  },
+  "look": [
+    {
+      "part": "body",
+      "set": {
+        "fill": "surface.device",
+        "stroke": "line.control"
+      }
+    },
+    {
+      "part": "text",
+      "set": {
+        "text": "text.surface-quiet"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "body",
+      "set": {
+        "fill": "state.on",
+        "stroke": "state.on"
+      }
+    },
+    {
+      "when": "value.on",
+      "part": "text",
+      "set": {
+        "text": "surface.device"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "body",
+      "set": {
+        "stroke": "text.surface"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "body",
+      "set": {
+        "fill": "surface.raised"
+      }
+    },
+    {
+      "when": [
+        "interaction.pressed",
+        "value.on"
+      ],
+      "part": "body",
+      "set": {
+        "fill": "state.on",
+        "alpha": 0.8
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "focus",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "body",
+      "set": {
+        "stroke": "line.surface"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "text",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": [
+        "availability.disabled",
+        "value.on"
+      ],
+      "part": "body",
+      "set": {
+        "fill": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "event": "VALUE_ON",
+      "part": "body",
+      "token": "snap"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "body",
+      "token": "snap"
+    },
+    {
+      "from": "interaction.rest",
+      "to": "interaction.hover",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "from": "interaction.hover",
+      "to": "interaction.rest",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "from": "interaction.pressed",
+      "to": "interaction.rest",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "to": "focus.focused",
+      "part": "focus",
+      "token": "settle"
+    },
+    {
+      "from": "focus.focused",
+      "to": "focus.blurred",
+      "part": "focus",
+      "token": "settle"
+    },
+    {
+      "to": "interaction.hover",
+      "part": "body",
+      "token": "hover"
+    },
+    {
+      "event": "VALUE_ON",
+      "part": "text",
+      "token": "snap"
+    },
+    {
+      "event": "VALUE_OFF",
+      "part": "text",
+      "token": "snap"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "intents": [
+    {
+      "name": "toggle",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "a11y": {
+    "role": "button",
+    "states": {
+      "pressed": "value.on"
+    }
+  },
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "A disabled component ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends pressed back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the component that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the component."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": [
+    {
+      "event": "POINTER_DOWN",
+      "why": "A press must show at once. A fade would make the component feel late."
+    }
+  ],
+  "stories": [
+    {
+      "name": "Off",
+      "why": "The default look.",
+      "state": [
+        "value.off",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "On",
+      "why": "The parameter reports on.",
+      "state": [
+        "value.on",
+        "interaction.rest"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over it.",
+      "state": [
+        "interaction.hover",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Pressed",
+      "why": "The pointer is down.",
+      "state": [
+        "interaction.pressed",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "value.off"
+      ]
+    },
+    {
+      "name": "Disabled, on",
+      "why": "A disabled toggle still shows its value.",
+      "state": [
+        "availability.disabled",
+        "value.on"
+      ]
+    }
+  ]
+}

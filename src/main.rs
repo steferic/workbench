@@ -25,6 +25,7 @@ mod pty;
 mod remote;
 mod resolve;
 mod resource_limits;
+mod resume;
 mod scrollback;
 mod theme;
 mod tui;
@@ -279,6 +280,67 @@ enum Commands {
         #[command(subcommand)]
         cmd: Option<JobsCmd>,
     },
+    /// Capture clean terminal text or VT state from a live Workbench pane
+    Capture {
+        /// Target session: short id, alias, or UUID (defaults to $WORKBENCH_SESSION or active pane)
+        target: Option<String>,
+        /// Output format: text or vt
+        #[arg(long, default_value = "text")]
+        format: String,
+        /// Join soft-wrapped terminal lines
+        #[arg(long)]
+        unwrap: bool,
+        /// Trim trailing blank lines and spaces
+        #[arg(long)]
+        trim: bool,
+        /// Return only the last N lines
+        #[arg(long)]
+        lines: Option<usize>,
+        /// Print structured JSON instead of raw text
+        #[arg(long)]
+        json: bool,
+    },
+    /// Type text or keystrokes into a live Workbench terminal or agent pane
+    #[command(visible_alias = "send-keys")]
+    Type {
+        /// Target session: short id, alias, or UUID
+        target: String,
+        /// Text to send to the pane
+        text: String,
+        /// Send Enter after the text
+        #[arg(long)]
+        enter: bool,
+        /// Wrap text in bracketed-paste escapes
+        #[arg(long)]
+        bracketed: bool,
+        /// Print structured JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a shell command in a new Workbench terminal pane (optionally split and wait)
+    Run {
+        /// Split the desktop layout when launching: right or below
+        #[arg(long)]
+        split: Option<String>,
+        /// Wait for the command to finish and print its captured output
+        #[arg(long)]
+        wait: bool,
+        /// Timeout in seconds when using --wait
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+        /// Working directory for the command (defaults to current directory)
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        /// Optional alias/name for the created terminal pane
+        #[arg(long)]
+        name: Option<String>,
+        /// Print structured JSON output
+        #[arg(long)]
+        json: bool,
+        /// Command and arguments to run
+        #[arg(trailing_var_arg = true, required = true)]
+        command: Vec<String>,
+    },
     /// Report an agent lifecycle event (invoked by the agent's own hooks)
     Hook {
         /// The provider's event name, e.g. `Stop` or `Notification`. Omitted
@@ -476,6 +538,30 @@ fn main() -> Result<()> {
             wait,
             timeout,
         }) => cli::cmd_replies(ticket, wait, timeout)?,
+        Some(Commands::Capture {
+            target,
+            format,
+            unwrap,
+            trim,
+            lines,
+            json,
+        }) => cli::cmd_capture(target, format, unwrap, trim, lines, json)?,
+        Some(Commands::Type {
+            target,
+            text,
+            enter,
+            bracketed,
+            json,
+        }) => cli::cmd_type(target, text, enter, bracketed, json)?,
+        Some(Commands::Run {
+            split,
+            wait,
+            timeout,
+            cwd,
+            name,
+            json,
+            command,
+        }) => cli::cmd_run(split, wait, timeout, cwd, name, json, command)?,
         Some(Commands::Hook { event }) => cli::cmd_hook(event.as_deref()),
         Some(Commands::Jobs { cmd }) => match cmd.unwrap_or(JobsCmd::List {
             project: None,

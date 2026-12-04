@@ -1,0 +1,526 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/tintkit.py",
+  "name": "tint-menu-chip-sky-wide",
+  "surround": "tint.ground",
+  "description": "A choice of a list in the settings of a colour device, on one line: the name in quiet ink, the value in sky and a small caret, in a rounded outline. A click opens the list of every value (in Live, the native menu of the parameter).",
+  "machine": {
+    "id": "menu",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "popup": {
+        "initial": "closed",
+        "states": {
+          "closed": {
+            "on": {
+              "OPEN": {
+                "target": "open",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              },
+              "KEY_ACTIVATE": {
+                "target": "open",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled",
+                      "focus.focused"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "open": {
+            "tags": [
+              "open"
+            ],
+            "on": {
+              "CLOSE": "closed",
+              "CHOOSE": "closed",
+              "KEY_ACTIVATE": {
+                "target": "closed",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "focus.focused"
+                    ]
+                  }
+                }
+              },
+              "KEY_ESCAPE": {
+                "target": "closed",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "focus.focused"
+                    ]
+                  }
+                }
+              },
+              "DISABLE": "closed",
+              "POINTER_OUTSIDE": "closed"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ADJUST": {
+                "actions": "gesture"
+              },
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              },
+              "KEY_ESCAPE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 169,
+    "h": 15
+  },
+  "slots": {
+    "label": "shape",
+    "value": "sine",
+    "chevron": "▾",
+    "chevronOpen": "▴"
+  },
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        169,
+        15
+      ],
+      "radius": 7.5,
+      "boundary": true
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        7,
+        0,
+        40,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 8.5,
+      "on": "hit"
+    },
+    "readout": {
+      "kind": "text",
+      "slot": "value",
+      "rect": [
+        30,
+        0,
+        123,
+        15
+      ],
+      "align": "right",
+      "type": "value",
+      "size": 9,
+      "on": "hit"
+    },
+    "chevron": {
+      "kind": "text",
+      "slot": "chevron",
+      "rect": [
+        154,
+        1,
+        10,
+        13
+      ],
+      "align": "center",
+      "type": "value",
+      "size": 7,
+      "on": "hit"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 1
+    }
+  },
+  "look": [
+    {
+      "part": "hit",
+      "set": {
+        "fill": "tint.ground",
+        "stroke": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "label",
+      "set": {
+        "text": "tint.ink-quiet"
+      }
+    },
+    {
+      "part": "readout",
+      "set": {
+        "text": "tint.sky"
+      }
+    },
+    {
+      "part": "chevron",
+      "set": {
+        "text": "tint.ink-quiet"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "hit",
+      "set": {
+        "stroke": "tint.sky"
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "label",
+      "set": {
+        "text": "tint.ink"
+      }
+    },
+    {
+      "when": "interaction.rest",
+      "part": "label",
+      "set": {
+        "text": "tint.ink-quiet"
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "hit",
+      "set": {
+        "alpha": 0.85
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "hit",
+      "set": {
+        "stroke": "tint.sky"
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "label",
+      "set": {
+        "text": "tint.ink"
+      }
+    },
+    {
+      "when": "popup.open",
+      "part": "chevron",
+      "set": {
+        "slot": "chevronOpen",
+        "text": "tint.sky"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "hit",
+      "set": {
+        "stroke": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "readout",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "chevron",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "label",
+      "token": "hover"
+    },
+    {
+      "part": "hit",
+      "token": "hover"
+    },
+    {
+      "part": "readout",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "part": "chevron",
+      "token": "swap"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "open",
+      "pointer": [
+        "OPEN"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    },
+    {
+      "name": "adjust",
+      "pointer": [],
+      "keyboard": [
+        "KEY_ADJUST"
+      ]
+    },
+    {
+      "name": "dismiss",
+      "pointer": [
+        "POINTER_OUTSIDE"
+      ],
+      "keyboard": [
+        "KEY_ESCAPE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": "ArrowUp",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "ArrowDown",
+      "event": "KEY_ADJUST"
+    },
+    {
+      "key": "Escape",
+      "event": "KEY_ESCAPE"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Rest",
+      "why": "The name in quiet ink, the value in its colour, and a small caret.",
+      "state": [
+        "interaction.rest",
+        "popup.closed",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the choice: the outline takes the colour.",
+      "state": [
+        "interaction.hover",
+        "popup.closed",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Open",
+      "why": "The list of every value is open.",
+      "state": [
+        "popup.open",
+        "availability.enabled"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The choice does not apply now.",
+      "state": [
+        "availability.disabled",
+        "popup.closed"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "popup.open"
+      ],
+      "why": "OPEN is guarded on enabled, and DISABLE closes the list."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "KEY_ADJUST",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "KEY_ESCAPE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    }
+  ],
+  "still": []
+}

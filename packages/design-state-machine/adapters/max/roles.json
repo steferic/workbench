@@ -1,0 +1,54 @@
+{
+  "schema": "dsm-max-roles-v1",
+  "description": "Each design role bound to one of Live's Max theme roles (the `live_*` ids in Max's maxcolors.json). Native live.* objects bind with a themecolor expression; v8ui drawing reads max.getcolor(). Verified on 2026-09-24 in Live 12 with the DSM Probe: max.getcolor() returns the current theme's colour for every bound role in 5 themes (Riparian, Default Dark Neutral Medium, Default Light Neutral Medium, Default Dark Cool High, Classic Medium Light); docs/theme-report.md lists the theme key behind each role. A role can also be computed from a Live role: {\"live\": role, \"lighten\": n} adds n (0..255) to each channel. Max has no role for Live's SurfaceHighlight (the frame and title bar of a device); in all 18 Live 12 themes it is SurfaceBackground (live_surface_bg) lighter by 16 to 29, so surface.frame adds 16: the smallest step, which is exact in the Medium dark themes and keeps the title text at the contrast that Live gives it. A role {\"fixed\": true} has no Live role on purpose: it keeps its fallback colour in every theme (the tint.* colours of Chem Set, which go together only as they are).",
+  "verified": true,
+  "roles": {
+    "surface.device": "live_surface_bg",
+    "surface.frame": {
+      "live": "live_surface_bg",
+      "lighten": 16
+    },
+    "surface.display": "live_lcd_bg",
+    "surface.section": "live_surface_bg",
+    "surface.group": "live_led_bg",
+    "surface.raised": "live_control_bg",
+    "line.display": "live_lcd_frame",
+    "line.surface": "live_surface_frame",
+    "line.control": "live_contrast_frame",
+    "line.focus": "live_focus_frame",
+    "text.surface": "live_control_fg",
+    "text.surface-quiet": "live_control_fg_off",
+    "text.display": "live_lcd_title",
+    "text.display-label": "live_display_scale_text",
+    "signal.primary": "live_lcd_control_fg",
+    "signal.secondary": "live_lcd_control_fg_alt",
+    "state.on": "live_control_selection",
+    "state.held": "live_freeze_color",
+    "state.alert": "live_alert",
+    "state.inactive": "live_lcd_control_fg_zombie",
+    "state.modulation": "live_modulation",
+    "shadow.highlight": "live_control_fg",
+    "shadow.drop": "live_surface_frame",
+    "tint.ground": {
+      "fixed": true
+    },
+    "tint.ink": {
+      "fixed": true
+    },
+    "tint.ink-quiet": {
+      "fixed": true
+    },
+    "tint.mint": {
+      "fixed": true
+    },
+    "tint.amber": {
+      "fixed": true
+    },
+    "tint.sky": {
+      "fixed": true
+    },
+    "tint.rose": {
+      "fixed": true
+    }
+  }
+}

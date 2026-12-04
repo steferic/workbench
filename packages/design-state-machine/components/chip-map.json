@@ -1,0 +1,499 @@
+{
+  "schema": "dsm-component-v1",
+  "source": "tools/devgen/seq.py",
+  "name": "chip-map",
+  "description": "The Map chip of a mapping slot: 'Map' when unmapped, the name of the target when mapped (cut to fit: 5 characters and an ellipsis; the devices themselves cut to 12), the name in red with a line under it when the target is missing, and breathing while it waits for the user to pick a parameter. Its states are the kit's slot region (kits/audio-device/regions/slot.json), and so are its events: MAP, SELECT, CANCEL, CLEAR, RESTORE, RESTORE_MISSING, TARGET_REMOVED, TARGET_RESTORED. Cancelling a wait returns to the state before it (a history state).",
+  "machine": {
+    "id": "chip-map",
+    "type": "parallel",
+    "states": {
+      "availability": {
+        "initial": "enabled",
+        "states": {
+          "enabled": {
+            "on": {
+              "DISABLE": "disabled"
+            }
+          },
+          "disabled": {
+            "tags": [
+              "inactive"
+            ],
+            "on": {
+              "ENABLE": "enabled"
+            }
+          }
+        }
+      },
+      "mapping": {
+        "initial": "stable",
+        "states": {
+          "stable": {
+            "initial": "unmapped",
+            "on": {
+              "MAP": "learning",
+              "CLEAR": ".unmapped",
+              "RESTORE": ".mapped",
+              "RESTORE_MISSING": ".unavailable"
+            },
+            "states": {
+              "unmapped": {},
+              "mapped": {
+                "on": {
+                  "TARGET_REMOVED": "unavailable"
+                }
+              },
+              "unavailable": {
+                "on": {
+                  "TARGET_RESTORED": "mapped"
+                },
+                "tags": [
+                  "alert"
+                ]
+              },
+              "last": {
+                "type": "history"
+              }
+            }
+          },
+          "learning": {
+            "tags": [
+              "waiting"
+            ],
+            "on": {
+              "SELECT": "stable.mapped",
+              "CANCEL": "stable.last",
+              "CLEAR": "stable.unmapped",
+              "MAP": "stable.last"
+            }
+          }
+        }
+      },
+      "interaction": {
+        "initial": "rest",
+        "states": {
+          "rest": {
+            "on": {
+              "POINTER_ENTER": {
+                "target": "hover",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "hover": {
+            "on": {
+              "POINTER_LEAVE": "rest",
+              "POINTER_DOWN": "pressed",
+              "DISABLE": "rest"
+            }
+          },
+          "pressed": {
+            "on": {
+              "POINTER_UP": "hover",
+              "POINTER_LEAVE": "rest",
+              "DISABLE": "rest"
+            }
+          }
+        }
+      },
+      "focus": {
+        "initial": "blurred",
+        "states": {
+          "blurred": {
+            "on": {
+              "FOCUS": {
+                "target": "focused",
+                "guard": {
+                  "type": "in",
+                  "params": {
+                    "state": [
+                      "availability.enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "focused": {
+            "tags": [
+              "focused"
+            ],
+            "on": {
+              "BLUR": "blurred",
+              "DISABLE": "blurred",
+              "KEY_ACTIVATE": {
+                "actions": "gesture"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "size": {
+    "w": 38,
+    "h": 15
+  },
+  "slots": {
+    "label": "Map",
+    "target": "Frequ…",
+    "map": "Map"
+  },
+  "parts": {
+    "hit": {
+      "kind": "box",
+      "rect": [
+        0,
+        0,
+        38,
+        15
+      ],
+      "radius": "compact"
+    },
+    "label": {
+      "kind": "text",
+      "slot": "label",
+      "rect": [
+        3,
+        0,
+        34,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9,
+      "on": "hit"
+    },
+    "blink": {
+      "kind": "text",
+      "slot": "map",
+      "rect": [
+        3,
+        0,
+        34,
+        15
+      ],
+      "align": "left",
+      "type": "caption",
+      "size": 9,
+      "on": "hit",
+      "pulse": "blink-learn"
+    },
+    "warn": {
+      "kind": "box",
+      "rect": [
+        3,
+        13.3,
+        32,
+        1.2
+      ],
+      "radius": "none"
+    },
+    "ring": {
+      "kind": "ring",
+      "around": "hit",
+      "outset": 1.5
+    }
+  },
+  "look": [
+    {
+      "part": "label",
+      "set": {
+        "text": "signal.primary"
+      }
+    },
+    {
+      "part": "blink",
+      "set": {
+        "text": "signal.primary",
+        "hidden": true
+      }
+    },
+    {
+      "part": "warn",
+      "set": {
+        "fill": "state.alert",
+        "hidden": true
+      }
+    },
+    {
+      "when": "mapping.stable.mapped",
+      "part": "label",
+      "set": {
+        "slot": "target"
+      }
+    },
+    {
+      "when": "mapping.stable.unavailable",
+      "part": "label",
+      "set": {
+        "slot": "target",
+        "text": "state.alert"
+      }
+    },
+    {
+      "when": "mapping.stable.unavailable",
+      "part": "warn",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "mapping.learning",
+      "part": "label",
+      "set": {
+        "hidden": true
+      }
+    },
+    {
+      "when": "mapping.learning",
+      "part": "blink",
+      "set": {
+        "hidden": false
+      }
+    },
+    {
+      "when": "interaction.hover",
+      "part": "hit",
+      "set": {
+        "fill": "line.display",
+        "alpha": 0.5
+      }
+    },
+    {
+      "when": "interaction.pressed",
+      "part": "hit",
+      "set": {
+        "fill": "line.display"
+      }
+    },
+    {
+      "when": "focus.focused",
+      "part": "ring",
+      "set": {
+        "stroke": "line.focus",
+        "width": "focus"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "label",
+      "set": {
+        "text": "state.inactive"
+      }
+    },
+    {
+      "when": "availability.disabled",
+      "part": "blink",
+      "set": {
+        "text": "state.inactive"
+      }
+    }
+  ],
+  "motion": [
+    {
+      "part": "hit",
+      "token": "hover"
+    },
+    {
+      "part": "label",
+      "token": "swap"
+    },
+    {
+      "part": "blink",
+      "token": "swap"
+    },
+    {
+      "part": "warn",
+      "token": "hover"
+    },
+    {
+      "part": "ring",
+      "token": "hover"
+    },
+    {
+      "from": "availability.disabled",
+      "to": "availability.enabled",
+      "token": "fade-inactive"
+    },
+    {
+      "to": "availability.disabled",
+      "token": "fade-inactive"
+    }
+  ],
+  "hit": "hit",
+  "intents": [
+    {
+      "name": "map",
+      "pointer": [
+        "POINTER_UP"
+      ],
+      "keyboard": [
+        "KEY_ACTIVATE"
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "key": "Enter",
+      "event": "KEY_ACTIVATE"
+    },
+    {
+      "key": " ",
+      "event": "KEY_ACTIVATE"
+    }
+  ],
+  "stories": [
+    {
+      "name": "Unmapped",
+      "why": "It says Map.",
+      "state": [
+        "mapping.stable.unmapped",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Mapped",
+      "why": "It says the name of the target, cut to 5 characters and an ellipsis.",
+      "state": [
+        "mapping.stable.mapped",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Target missing",
+      "why": "The name turns red and a line shows under it: the target was deleted.",
+      "state": [
+        "mapping.stable.unavailable",
+        "interaction.rest",
+        "focus.blurred"
+      ]
+    },
+    {
+      "name": "Waiting for a parameter",
+      "why": "The text breathes until the user picks a parameter.",
+      "state": [
+        "mapping.learning"
+      ]
+    },
+    {
+      "name": "Hover",
+      "why": "The pointer is over the chip.",
+      "state": [
+        "interaction.hover",
+        "mapping.stable.unmapped"
+      ]
+    },
+    {
+      "name": "Focused",
+      "why": "The keyboard has focus.",
+      "state": [
+        "focus.focused",
+        "interaction.rest",
+        "mapping.stable.unmapped"
+      ]
+    },
+    {
+      "name": "Disabled",
+      "why": "The device is off.",
+      "state": [
+        "availability.disabled"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.hover"
+      ],
+      "why": "A disabled widget ignores the pointer: POINTER_ENTER is guarded on enabled, and DISABLE sends hover back to rest."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "interaction.pressed"
+      ],
+      "why": "DISABLE sends pressed back to rest, and a disabled widget cannot start it."
+    },
+    {
+      "never": [
+        "availability.disabled",
+        "focus.focused"
+      ],
+      "why": "FOCUS is guarded on enabled, and DISABLE sends focus to blurred."
+    }
+  ],
+  "ignore": [
+    {
+      "event": "CANCEL",
+      "when": "mapping.stable",
+      "why": "There is no wait to cancel."
+    },
+    {
+      "event": "KEY_ACTIVATE",
+      "when": "focus.blurred",
+      "why": "A key acts only on the widget that has focus."
+    },
+    {
+      "event": "POINTER_DOWN",
+      "when": "interaction.rest",
+      "why": "The adapter sends POINTER_ENTER before POINTER_DOWN, so a press starts from hover."
+    },
+    {
+      "event": "POINTER_ENTER",
+      "when": "interaction.pressed",
+      "why": "The pointer is already over the widget."
+    },
+    {
+      "event": "POINTER_UP",
+      "when": "interaction.rest",
+      "why": "A release without a press or a drag does nothing."
+    },
+    {
+      "event": "RESTORE",
+      "when": "mapping.learning",
+      "why": "A restore does not interrupt a wait for a parameter."
+    },
+    {
+      "event": "RESTORE_MISSING",
+      "when": "mapping.learning",
+      "why": "A restore does not interrupt a wait for a parameter."
+    },
+    {
+      "event": "SELECT",
+      "when": "mapping.stable",
+      "why": "There is no wait to end. SELECT ends a wait for a parameter."
+    },
+    {
+      "event": "TARGET_REMOVED",
+      "when": "mapping.stable.unmapped",
+      "why": "Only a mapped slot can lose its target."
+    },
+    {
+      "event": "TARGET_REMOVED",
+      "when": "mapping.learning",
+      "why": "Only a mapped slot can lose its target."
+    },
+    {
+      "event": "TARGET_RESTORED",
+      "when": "mapping.stable.unmapped",
+      "why": "Only a slot with a missing target can get it back."
+    },
+    {
+      "event": "TARGET_RESTORED",
+      "when": "mapping.learning",
+      "why": "Only a slot with a missing target can get it back."
+    }
+  ],
+  "still": []
+}
