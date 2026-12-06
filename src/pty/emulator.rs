@@ -229,6 +229,22 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_and_capture_with_scrollback_taller_than_screen() {
+        // Regression: walking scrollback offsets past the screen height used to
+        // underflow in vt100's `visible_rows` and panic the daemon's WS reader.
+        let mut emu = Vt100Emulator::new(6, 40, 200);
+        for i in 0..50 {
+            emu.process(format!("line {i}\r\n").as_bytes());
+        }
+        let snap = emu.snapshot_vt();
+        let text = String::from_utf8_lossy(&snap);
+        assert!(text.contains("line 0"));
+        assert!(text.contains("line 49"));
+        let cap = emu.capture(CaptureOptions::default());
+        assert!(cap.contains("line 0") && cap.contains("line 49"));
+    }
+
+    #[test]
     fn capture_supports_trim_and_max_lines() {
         let mut emu = Vt100Emulator::new(6, 40, 200);
         emu.process(b"line1\r\nline2\r\nline3\r\n");
