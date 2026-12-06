@@ -429,7 +429,30 @@ async fn handle_ws(socket: WebSocket, state: ServerState) {
                             if let Some(old) = pty_subs.remove(&session_id) {
                                 old.abort();
                             }
-                            let (replay, mut live_rx) = state.pty_hub.subscribe(session_id);
+                            // Build the replay snapshot off the reader task: a panic in the
+                            // emulator must fail only this subscription, not kill the
+                            // connection's command loop and freeze the desktop app.
+                            let hub = state.pty_hub.clone();
+                            let subscribed =
+                                tokio::task::spawn_blocking(move || hub.subscribe(session_id)).await;
+                            let (replay, mut live_rx) = match subscribed {
+                                Ok(sub) => sub,
+                                Err(err) => {
+                                    crate::logger::error(format!(
+                                        "pty.subscribe {session_id} failed building replay: {err}"
+                                    ));
+                                    let reply = ServerMessage::Res {
+                                        id,
+                                        ok: false,
+                                        result: None,
+                                        error: Some("failed to attach terminal".into()),
+                                    };
+                                    if let Ok(json) = serde_json::to_string(&reply) {
+                                        let _ = out_tx.send(Message::Text(json.into()));
+                                    }
+                                    continue;
+                                }
+                            };
                             let sub_out = out_tx.clone();
                             let handle = tokio::spawn(async move {
                                 if !replay.is_empty() {
