@@ -110,7 +110,7 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
     ["ocean_waves", "Ocean Waves"],
     ["wind_chimes", "Wind Chimes"],
     ["rainforest_rain", "Rainforest Rain"],
-    ["classical_radio", "Classical Radio (WRTI · VLC)"],
+    ["classical_radio", "Classical Radio (WRTI)"],
   ];
 
   const updateAgent = (idx: number, patch: Partial<AgentConfigDto>) => {

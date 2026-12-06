@@ -1464,3 +1464,78 @@ fn a_pi_session_id_is_only_taken_from_a_well_formed_name() {
     );
     assert_eq!(files::pi_session_id(Path::new("/s/notes.jsonl")), None);
 }
+
+// ---------------------------------------------------------------------------
+// Antigravity CLI (`agy`)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn agy_conversation_is_located_from_summaries_db_and_tracks_model_and_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join(".gemini").join("antigravity-cli");
+    let project = dir.path().join("My Workspace");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&project).unwrap();
+
+    let conv_id = "4785017c-508b-41f2-97e7-61b90cb8d1b8";
+    let subagent_id = "11111111-2222-4333-8444-555555555555";
+    let transcript = db::agy_transcript_path(&root, conv_id);
+    fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    fs::write(
+        &transcript,
+        concat!(
+            "{\"type\":\"USER_INPUT\",\"created_at\":\"2026-12-06T01:40:00Z\",\"content\":\"<USER_REQUEST>\\nfix agy resume\\n</USER_REQUEST>\"}\n",
+            "{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-06T01:40:02Z\",\"model\":\"gemini-4-neon-high\",\"tool_calls\":[{\"name\":\"update_steps\",\"args\":{\"steps\":\"[{\\\"title\\\":\\\"Wire agy provider\\\",\\\"status\\\":\\\"in_progress\\\"},{\\\"title\\\":\\\"Run tests\\\",\\\"status\\\":\\\"pending\\\"}]\"}}]}\n"
+        ),
+    )
+    .unwrap();
+
+    let db_path = db::agy_summaries_db(&root);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE conversation_summaries (
+            conversation_id TEXT PRIMARY KEY,
+            last_modified_time DATETIME NOT NULL,
+            workspace_uris TEXT NOT NULL,
+            parent_conversation_id TEXT NOT NULL DEFAULT ''
+        );",
+    )
+    .unwrap();
+
+    let now = Utc::now();
+    let modified = now.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
+    let encoded_uri = format!(
+        "[\"file://{}\"]",
+        project.to_string_lossy().replace(' ', "%20")
+    );
+    conn.execute(
+        "INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspace_uris, parent_conversation_id)
+         VALUES (?1, ?2, ?3, ''), (?4, ?2, ?3, ?1)",
+        rusqlite::params![conv_id, modified, encoded_uri, subagent_id],
+    )
+    .unwrap();
+    drop(conn);
+
+    let ctx = TaskSource {
+        provider: Provider::Agy,
+        session_uuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into(),
+        cwd: project.clone(),
+        started_at: now - ChronoDuration::seconds(10),
+        conversation: None,
+        spawned_at: Some(now - ChronoDuration::seconds(2)),
+        reported: None,
+    };
+
+    let found = db::locate_agy(&root, &ctx, &HashSet::new());
+    assert_eq!(found, Some(Source::File(transcript.clone())));
+
+    let mut tracker = TaskTracker::with_source(Provider::Agy, found.unwrap());
+    tracker.refresh(&ctx, &HashSet::new());
+    assert_eq!(tracker.provider_session_id().as_deref(), Some(conv_id));
+    assert_eq!(tracker.model(), Some("gemini-4-neon-high"));
+    assert_eq!(tracker.batches().len(), 1);
+    assert_eq!(tracker.batches()[0].tasks.len(), 2);
+    assert_eq!(tracker.batches()[0].tasks[0].subject, "Wire agy provider");
+    assert_eq!(tracker.batches()[0].tasks[0].state, TaskState::InProgress);
+    assert_eq!(tracker.batches()[0].tasks[1].state, TaskState::Pending);
+}

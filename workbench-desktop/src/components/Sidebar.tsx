@@ -33,9 +33,9 @@ import type { AgentConfigDto, DesktopSnapshot, SessionDto, WorkspaceDto } from "
 import { daemon, isTauriEnv } from "../lib/daemon";
 import {
   AgentStatusBadge,
+  DiffStatBadge,
   NeedsYouPill,
   ProviderIcon,
-  SpaceMonogram,
   WorkingSpinner,
 } from "./Icons";
 
@@ -396,15 +396,14 @@ export function Sidebar({
                 <div
                   key={ws.id}
                   onClick={() => onSelectWorkspace(ws.id)}
-                  className={`${active ? "" : "wb-hover"} group flex items-center justify-between gap-2 px-2 py-[6px] rounded-[7px] cursor-pointer transition-colors`}
+                  className={`${active ? "" : "wb-hover"} group flex items-center justify-between gap-2 h-[30px] px-2 rounded-[7px] cursor-pointer transition-colors`}
                   style={{
                     backgroundColor: active ? "var(--wb-selection)" : "transparent",
                   }}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <SpaceMonogram name={ws.name} global={ws.global} size={19} />
                     <span
-                      className={`text-[12.5px] truncate ${active ? "font-medium" : "font-normal"}`}
+                      className={`text-[12.5px] leading-none truncate ${active ? "font-medium" : "font-normal"}`}
                       style={{ color: active ? "var(--wb-fg)" : "var(--wb-fg-dim)" }}
                     >
                       {ws.name}
@@ -414,17 +413,14 @@ export function Sidebar({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {ws.blocked_count > 0 ? (
                       <NeedsYouPill compact />
-                    ) : ws.is_working ? (
-                      <WorkingSpinner size={12} title="Agent working in space" />
-                    ) : ws.diff_stat &&
-                      (ws.diff_stat.insertions > 0 || ws.diff_stat.deletions > 0) ? (
-                      <span
-                        className="text-[10px] font-mono tabular-nums group-hover:hidden"
-                        style={{ color: "var(--wb-fg-faint)" }}
-                      >
-                        +{ws.diff_stat.insertions}
-                      </span>
-                    ) : null}
+                    ) : (
+                      <>
+                        <DiffStatBadge stat={ws.diff_stat} />
+                        {ws.is_working && (
+                          <WorkingSpinner size={12} title="Agent working in space" />
+                        )}
+                      </>
+                    )}
 
                     {!ws.global &&
                       (confirmDeleteWs === ws.id ? (
@@ -435,7 +431,7 @@ export function Sidebar({
                             setConfirmDeleteWs(null);
                             void daemon.cmd("workspace.delete", { workspace_id: ws.id });
                           }}
-                          className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                          className="px-1.5 py-0.5 rounded text-[10px] leading-none font-semibold"
                           style={{ backgroundColor: "var(--wb-danger)", color: "#fff" }}
                         >
                           Remove?
@@ -448,7 +444,7 @@ export function Sidebar({
                             setConfirmDeleteWs(ws.id);
                             window.setTimeout(() => setConfirmDeleteWs(null), 2500);
                           }}
-                          className="hidden group-hover:inline-flex p-0.5 rounded hover:opacity-100"
+                          className="hidden group-hover:inline-flex items-center justify-center w-5 h-5 rounded hover:opacity-100"
                           style={{ color: "var(--wb-fg-faint)" }}
                           title="Remove space"
                         >
@@ -896,7 +892,7 @@ export function Sidebar({
                           onSelectSession(session.id, ws.id);
                           onFocusMainPane();
                         }}
-                        className={`${isActive ? "" : "wb-hover"} group flex items-center justify-between gap-2 px-2 py-[6px] rounded-[7px] cursor-pointer transition-colors`}
+                        className={`${isActive ? "" : "wb-hover"} group flex items-center justify-between gap-2 h-[30px] px-2 rounded-[7px] cursor-pointer transition-colors`}
                         style={{
                           backgroundColor: isActive ? "var(--wb-selection)" : "transparent",
                         }}

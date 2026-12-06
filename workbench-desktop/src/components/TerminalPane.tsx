@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IBufferRange, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import {
@@ -29,9 +28,11 @@ import { SyncOutputFramer } from "../lib/syncOutput";
 import {
   basename,
   isPhysicalPointInElement,
-  readClipboardImagePath,
+  nativeCopyText,
+  nativeReadClipboard,
   saveBlobAsTempImage,
   shellEscapePath,
+  type NativeClipboardContent,
 } from "../lib/files";
 import { RichThreadView } from "./RichThreadView";
 import { DiffReviewView } from "./DiffReviewView";
@@ -42,40 +43,99 @@ const isMac =
 const isWindows =
   typeof navigator !== "undefined" && /Win/.test(navigator.platform);
 
-async function openTerminalLink(uri: string, cwd?: string | null) {
-  const trimmed = uri.trim();
-  if (!trimmed) return;
+const TERMINAL_LINK_RE =
+  /(https?:\/\/[^\s"'<>)\]\u2500-\u257F]+|file:\/\/[^\s"'<>)\]\u2500-\u257F]+|\b(?:localhost|127\.0\.0\.1):\d{2,5}(?:\/[^\s"'<>)\]\u2500-\u257F]*)?|(?:~\/|\/(?:Users|home|tmp|var|opt|etc|Applications)\/|\.{1,2}\/|(?:[A-Za-z0-9_.-]+\/)+)[A-Za-z0-9_.@+\-/]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?(?:#L\d+(?:-L\d+)?)?)/g;
+
+function trimTrailingLinkPunct(raw: string): string {
+  let s = raw;
+  while (s.length > 0) {
+    const last = s[s.length - 1];
+    if (
+      last === "." ||
+      last === "," ||
+      last === ";" ||
+      last === ":" ||
+      last === "'" ||
+      last === '"' ||
+      last === "`"
+    ) {
+      s = s.slice(0, -1);
+      continue;
+    }
+    if (last === ")" && countChar(s, ")") > countChar(s, "(")) {
+      s = s.slice(0, -1);
+      continue;
+    }
+    if (last === "]" && countChar(s, "]") > countChar(s, "[")) {
+      s = s.slice(0, -1);
+      continue;
+    }
+    if (last === "}" && countChar(s, "}") > countChar(s, "{")) {
+      s = s.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return s;
+}
+
+function countChar(s: string, ch: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === ch) n++;
+  }
+  return n;
+}
+
+async function openTerminalLink(
+  uri: string,
+  cwd?: string | null,
+): Promise<string | null> {
+  const trimmed = trimTrailingLinkPunct(uri.trim());
+  if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
   const isSafeScheme =
     lower.startsWith("http://") ||
     lower.startsWith("https://") ||
     lower.startsWith("mailto:") ||
     lower.startsWith("file://") ||
+    lower.startsWith("localhost:") ||
+    lower.startsWith("127.0.0.1:") ||
     !trimmed.includes("://");
-  if (!isSafeScheme) return;
+  if (!isSafeScheme) return "Unsupported link scheme";
 
   if (isTauriEnv()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("open_link", { uri: trimmed, cwd: cwd ?? null });
-      return;
-    } catch {
+      return null;
+    } catch (err) {
       // Fallback to plugin-opener for standard http(s) URLs if command fails
       if (lower.startsWith("http://") || lower.startsWith("https://")) {
         try {
           const { openUrl } = await import("@tauri-apps/plugin-opener");
           await openUrl(trimmed);
-          return;
+          return null;
         } catch {
-          // ignore
+          // fall through to return error
         }
       }
-      return;
+      return typeof err === "string"
+        ? err
+        : err instanceof Error
+          ? err.message
+          : "Could not open link";
     }
   }
   if (lower.startsWith("http://") || lower.startsWith("https://")) {
     window.open(trimmed, "_blank", "noopener,noreferrer");
+    return null;
   }
+  if (lower.startsWith("localhost:") || lower.startsWith("127.0.0.1:")) {
+    window.open(`http://${trimmed}`, "_blank", "noopener,noreferrer");
+    return null;
+  }
+  return null;
 }
 
 function compactPath(p?: string | null): string {
@@ -127,6 +187,8 @@ export function TerminalPane({
   baseDirRef.current = session.worktree_path || workspacePath;
   const onFocusRef = useRef(onFocus);
   onFocusRef.current = onFocus;
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   const singlePaneRef = useRef(singlePane);
   singlePaneRef.current = singlePane;
 
@@ -135,6 +197,10 @@ export function TerminalPane({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [copiedNotice, setCopiedNotice] = useState(false);
+  const [hoveredLink, setHoveredLink] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const hoveredLinkRef = useRef<string | null>(null);
+  const linkErrorTimerRef = useRef<number | null>(null);
   const [internalViewMode, setInternalViewMode] = useState<"terminal" | "thread" | "diff">(
     "terminal",
   );
@@ -154,10 +220,42 @@ export function TerminalPane({
     window.setTimeout(() => setCopiedNotice(false), 1200);
   };
 
+  const triggerOpenLink = (uri: string) => {
+    void openTerminalLink(uri, baseDirRef.current).then((err) => {
+      if (!err) return;
+      setLinkError(err);
+      if (linkErrorTimerRef.current !== null) {
+        window.clearTimeout(linkErrorTimerRef.current);
+      }
+      linkErrorTimerRef.current = window.setTimeout(() => {
+        setLinkError(null);
+        linkErrorTimerRef.current = null;
+      }, 2600);
+    });
+  };
+
   // Mount xterm.js instance once per session ID.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+
+    // Track link hover & click activation so live TUI redraws (spinners, cursor
+    // blinks, status bars) between mousedown and mouseup cannot cause xterm's
+    // strict `_mouseDownLink === _currentLink` check to silently drop a click.
+    let downLinkUri: string | null = null;
+    let downX = 0;
+    let downY = 0;
+    let linkActivated = false;
+
+    const activateLink = (uri: string) => {
+      linkActivated = true;
+      triggerOpenLink(uri);
+    };
+
+    const setHovered = (uri: string | null) => {
+      hoveredLinkRef.current = uri;
+      setHoveredLink(uri);
+    };
 
     const term = new Terminal({
       fontFamily:
@@ -169,12 +267,20 @@ export function TerminalPane({
       allowProposedApi: true,
       macOptionIsMeta: false,
       macOptionClickForcesSelection: true,
-      smoothScrollDuration: 90,
+      smoothScrollDuration: 0,
+      scrollSensitivity: 1,
+      fastScrollSensitivity: 5,
       theme: buildXtermTheme(theme),
       linkHandler: {
         allowNonHttpProtocols: true,
         activate: (_event, uri) => {
-          void openTerminalLink(uri, baseDirRef.current);
+          activateLink(uri);
+        },
+        hover: (_event, uri) => {
+          setHovered(uri);
+        },
+        leave: (_event, uri) => {
+          if (hoveredLinkRef.current === uri) setHovered(null);
         },
       },
     });
@@ -182,53 +288,101 @@ export function TerminalPane({
     const fit = new FitAddon();
     const search = new SearchAddon();
     const unicode11 = new Unicode11Addon();
-    const webLinks = new WebLinksAddon((_event, uri) => {
-      void openTerminalLink(uri, baseDirRef.current);
-    });
 
     term.loadAddon(fit);
     term.loadAddon(search);
     term.loadAddon(unicode11);
-    term.loadAddon(webLinks);
     term.unicode.activeVersion = "11";
 
-    // Detect `file://` URLs and local/workspace file paths (e.g. `src/App.tsx:42`,
-    // `/Users/.../file.rs`, `~/code/...`) in plain terminal text in addition to
-    // OSC 8 hyperlinks and `http(s)://` web links.
-    const fileLinkRe =
-      /(file:\/\/[^\s"'<>)\]]+|(?:~\/|\/(?:Users|home|tmp|var|opt|etc|Applications)\/|\.{1,2}\/|(?:[A-Za-z0-9_.-]+\/)+)[A-Za-z0-9_.@+\-/]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?(?:#L\d+(?:-L\d+)?)?)/g;
-    const fileLinkDisp = term.registerLinkProvider({
+    // Unified soft-wrap-aware link provider covering http(s)://, file://,
+    // localhost:PORT, and local/workspace file paths (including long wrapped
+    // OAuth URLs from Claude `/mcp` or build error file paths).
+    const nullCell = term.buffer.active.getNullCell();
+    const linkProviderDisp = term.registerLinkProvider({
       provideLinks(bufferLineNumber, callback) {
-        const line = term.buffer.active.getLine(bufferLineNumber - 1);
-        if (!line) {
+        const buf = term.buffer.active;
+        const targetIdx = bufferLineNumber - 1;
+        if (targetIdx < 0 || targetIdx >= buf.length) {
           callback(undefined);
           return;
         }
-        const text = line.translateToString(true);
-        const links: Array<{
-          range: { start: { x: number; y: number }; end: { x: number; y: number } };
-          text: string;
-          activate: (event: MouseEvent, uri: string) => void;
-        }> = [];
-        fileLinkRe.lastIndex = 0;
+
+        // Walk to start and end of the logical wrapped line (capped for huge lines).
+        let startIdx = targetIdx;
+        while (startIdx > 0 && targetIdx - startIdx < 12) {
+          const cur = buf.getLine(startIdx);
+          if (!cur || !cur.isWrapped) break;
+          startIdx--;
+        }
+        let endIdx = targetIdx;
+        while (endIdx < buf.length - 1 && endIdx - startIdx < 16) {
+          const next = buf.getLine(endIdx + 1);
+          if (!next || !next.isWrapped) break;
+          endIdx++;
+        }
+
+        let fullText = "";
+        const charPositions: Array<{ x: number; y: number }> = [];
+
+        for (let r = startIdx; r <= endIdx; r++) {
+          const line = buf.getLine(r);
+          if (!line) continue;
+          let rowEnd = line.length;
+          if (r === endIdx) {
+            while (rowEnd > 0) {
+              const c = line.getCell(rowEnd - 1, nullCell);
+              if (!c) break;
+              const ch = c.getChars();
+              if (c.getWidth() !== 0 && ch !== "" && ch !== " ") break;
+              rowEnd--;
+            }
+          }
+          for (let col = 0; col < rowEnd; col++) {
+            const c = line.getCell(col, nullCell);
+            if (!c || c.getWidth() === 0) continue;
+            const chars = c.getChars() || " ";
+            fullText += chars;
+            for (let k = 0; k < chars.length; k++) {
+              charPositions.push({ x: col + 1, y: r + 1 });
+            }
+          }
+        }
+
+        if (!fullText) {
+          callback(undefined);
+          return;
+        }
+
+        const links: ILink[] = [];
+        TERMINAL_LINK_RE.lastIndex = 0;
         let m: RegExpExecArray | null;
-        while ((m = fileLinkRe.exec(text)) !== null) {
-          const matched = m[1];
-          // Skip URLs already handled by WebLinksAddon (e.g. https://example.com/a/b.html).
-          const prefix = text.slice(Math.max(0, m.index - 8), m.index);
-          if (/:\/\/$/.test(prefix) && !matched.startsWith("file://")) {
+        while ((m = TERMINAL_LINK_RE.exec(fullText)) !== null) {
+          const raw = m[1];
+          const clean = trimTrailingLinkPunct(raw);
+          if (!clean) continue;
+          const matchStart = m.index;
+          const matchEnd = matchStart + clean.length;
+          const startPos = charPositions[matchStart];
+          const endPos = charPositions[matchEnd - 1];
+          if (!startPos || !endPos) continue;
+          // Only return links that intersect the requested row.
+          if (bufferLineNumber < startPos.y || bufferLineNumber > endPos.y) {
             continue;
           }
-          const startX = m.index + 1;
-          const endX = m.index + matched.length;
+          const range: IBufferRange = {
+            start: { x: startPos.x, y: startPos.y },
+            end: { x: endPos.x, y: endPos.y },
+          };
           links.push({
-            range: {
-              start: { x: startX, y: bufferLineNumber },
-              end: { x: endX, y: bufferLineNumber },
+            range,
+            text: clean,
+            decorations: { pointerCursor: true, underline: true },
+            hover: () => setHovered(clean),
+            leave: () => {
+              if (hoveredLinkRef.current === clean) setHovered(null);
             },
-            text: matched,
             activate: (_ev, uri) => {
-              void openTerminalLink(uri, baseDirRef.current);
+              activateLink(uri);
             },
           });
         }
@@ -266,24 +420,38 @@ export function TerminalPane({
       // ignore if hidden
     }
 
-    // Deduplicate pastes across native Edit->Paste (DOM paste event) and keydown fallback.
+    // Deduplicate pastes across native Edit->Paste, DOM paste, and keydown fallback.
+    // Use `term.paste(text)` so xterm automatically respects `bracketedPasteMode`
+    // (wrapping in CSI 200~/201~ only when the active shell/TUI opted in) and
+    // streams straight through the live binary WebSocket via `term.onData`.
     let lastPasteMs = 0;
     let lastPasteText = "";
-    const doBracketedPaste = (text: string) => {
+    const pasteIntoTerminal = (text: string) => {
       if (!text) return;
       const now = Date.now();
-      if (text === lastPasteText && now - lastPasteMs < 250) return;
+      if (text === lastPasteText && now - lastPasteMs < 200) return;
       lastPasteMs = now;
       lastPasteText = text;
-      void daemon.pastePty(sessionIdRef.current, text);
+      term.paste(text);
+    };
+
+    const copySelection = () => {
+      const sel = term.getSelection();
+      if (!sel) return false;
+      void nativeCopyText(sel).then((ok) => {
+        if (ok) flashCopied();
+      });
+      return true;
     };
 
     const onDomCopy = (ev: ClipboardEvent) => {
       const sel = term.getSelection();
-      if (sel && ev.clipboardData) {
+      if (sel) {
         ev.preventDefault();
-        ev.clipboardData.setData("text/plain", sel);
-        flashCopied();
+        ev.clipboardData?.setData("text/plain", sel);
+        void nativeCopyText(sel).then((ok) => {
+          if (ok) flashCopied();
+        });
       }
     };
 
@@ -298,7 +466,7 @@ export function TerminalPane({
           ev.stopPropagation();
           void saveBlobAsTempImage(file).then((savedPath) => {
             if (savedPath) {
-              doBracketedPaste(shellEscapePath(savedPath) + " ");
+              pasteIntoTerminal(shellEscapePath(savedPath) + " ");
             }
           });
           return;
@@ -308,12 +476,98 @@ export function TerminalPane({
       if (text) {
         ev.preventDefault();
         ev.stopPropagation();
-        doBracketedPaste(text);
+        pasteIntoTerminal(text);
       }
+    };
+
+    const onTermMenuCopy = () => {
+      if (!focusedRef.current || viewModeRef.current !== "terminal") return;
+      copySelection();
+    };
+
+    const onTermMenuPaste = (ev: Event) => {
+      if (!focusedRef.current) return;
+      const detail = (ev as CustomEvent<NativeClipboardContent>).detail;
+      if (!detail) return;
+      if (viewModeRef.current === "thread") {
+        if (detail.imagePath) {
+          setDroppedThreadPaths((prev) => [...prev, detail.imagePath!]);
+        }
+        return;
+      }
+      if (viewModeRef.current !== "terminal") return;
+      if (detail.text) {
+        pasteIntoTerminal(detail.text);
+      } else if (detail.imagePath) {
+        pasteIntoTerminal(shellEscapePath(detail.imagePath) + " ");
+      }
+    };
+
+    const onTermMenuSelectAll = () => {
+      if (!focusedRef.current || viewModeRef.current !== "terminal") return;
+      term.selectAll();
+    };
+
+    const onMouseDownCapture = (ev: MouseEvent) => {
+      if (ev.button === 0 && hoveredLinkRef.current) {
+        downLinkUri = hoveredLinkRef.current;
+        downX = ev.clientX;
+        downY = ev.clientY;
+        linkActivated = false;
+      } else {
+        downLinkUri = null;
+      }
+    };
+
+    const onMouseUpBubble = (ev: MouseEvent) => {
+      const uri = downLinkUri;
+      const wasActivated = linkActivated;
+      downLinkUri = null;
+      linkActivated = false;
+      if (!uri || wasActivated || ev.button !== 0) return;
+      const moved = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+      if (moved < 6 && !term.hasSelection()) {
+        activateLink(uri);
+      }
+    };
+
+    const onMouseLeaveEl = () => {
+      if (hoveredLinkRef.current) setHovered(null);
     };
 
     el.addEventListener("copy", onDomCopy, true);
     el.addEventListener("paste", onDomPaste, true);
+    el.addEventListener("mousedown", onMouseDownCapture, true);
+    el.addEventListener("mouseup", onMouseUpBubble, false);
+    el.addEventListener("mouseleave", onMouseLeaveEl);
+    window.addEventListener("workbench:term-copy", onTermMenuCopy);
+    window.addEventListener("workbench:term-paste", onTermMenuPaste);
+    window.addEventListener("workbench:term-select-all", onTermMenuSelectAll);
+
+    // Smooth macOS trackpad pixel deltas in mouse-tracking TUIs (Claude, Codex,
+    // Gemini) so tiny 1-4px swipe ticks don't spam 60 wheel-up/down events/sec
+    // and rocket several pages at once. Normal scrollback passes through raw.
+    let wheelAccumY = 0;
+    let lastWheelMs = 0;
+    const WHEEL_STEP_PX = 28;
+    term.attachCustomWheelEventHandler((ev: WheelEvent) => {
+      if (ev.metaKey || ev.ctrlKey) return false;
+      if (term.modes.mouseTrackingMode === "none") return true;
+      if (ev.deltaMode !== 0) return true; // line/page wheel mice
+      if (ev.deltaY === 0) return false;
+
+      const now = performance.now();
+      if (now - lastWheelMs > 180 || Math.sign(ev.deltaY) !== Math.sign(wheelAccumY)) {
+        wheelAccumY = 0;
+      }
+      lastWheelMs = now;
+      wheelAccumY += ev.deltaY;
+      if (Math.abs(wheelAccumY) < WHEEL_STEP_PX) {
+        return false;
+      }
+      wheelAccumY -= Math.sign(wheelAccumY) * WHEEL_STEP_PX;
+      return true;
+    });
 
     // Native cross-platform key handling:
     // - macOS: Cmd+C copies, Cmd+V pastes (via native DOM paste event), Cmd+A selects all.
@@ -338,6 +592,11 @@ export function TerminalPane({
           key === "\\" ||
           key === "|" ||
           key === "," ||
+          key === "=" ||
+          key === "+" ||
+          key === "-" ||
+          key === "_" ||
+          key === "0" ||
           (key === "w" && !shift) ||
           (key === "a" && shift))
       ) {
@@ -360,44 +619,28 @@ export function TerminalPane({
         (!isMac && ctrl && shift && key === "c") ||
         (!isMac && ctrl && !shift && key === "c" && term.hasSelection())
       ) {
-        const sel = term.getSelection();
-        if (sel) {
+        if (copySelection()) {
           ev.preventDefault();
-          void navigator.clipboard.writeText(sel).then(flashCopied).catch(() => {});
         }
         return false;
       }
 
-      // Paste: on macOS let the native Edit->Paste DOM event handle Cmd+V (avoids
-      // double-paste and WKWebView clipboard prompts), with an async fallback if
-      // DOM paste doesn't fire (e.g. non-Tauri browser or image-only clipboard).
+      // Paste fallback (for non-Tauri browser dev mode or Linux/Windows Ctrl+Shift+V).
+      // In Tauri macOS, the native Edit -> Paste menu item handles Cmd+V directly via
+      // `nativeReadClipboard()` + `workbench:term-paste`.
       if (
         (isMac && meta && !ctrl && !shift && key === "v") ||
         (!isMac && ctrl && shift && key === "v") ||
         (isWindows && ctrl && !shift && !alt && key === "v")
       ) {
-        if (!isMac) {
-          ev.preventDefault();
-        }
-        const beforeMs = lastPasteMs;
-        window.setTimeout(() => {
-          if (lastPasteMs !== beforeMs) return; // already handled by onDomPaste
-          void (async () => {
-            try {
-              const text = await navigator.clipboard.readText();
-              if (text) {
-                doBracketedPaste(text);
-                return;
-              }
-            } catch {
-              // fall through to image clipboard check
-            }
-            const imgPath = await readClipboardImagePath();
-            if (imgPath) {
-              doBracketedPaste(shellEscapePath(imgPath) + " ");
-            }
-          })();
-        }, isMac ? 40 : 0);
+        ev.preventDefault();
+        void nativeReadClipboard().then((clip) => {
+          if (clip.text) {
+            pasteIntoTerminal(clip.text);
+          } else if (clip.imagePath) {
+            pasteIntoTerminal(shellEscapePath(clip.imagePath) + " ");
+          }
+        });
         return false;
       }
 
@@ -517,16 +760,28 @@ export function TerminalPane({
       resizeTimer = window.setTimeout(syncSize, 40);
     });
     ro.observe(el);
+    const onWinResize = () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(syncSize, 40);
+    };
+    window.addEventListener("resize", onWinResize);
 
     return () => {
       window.cancelAnimationFrame(raf);
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      window.removeEventListener("resize", onWinResize);
       ro.disconnect();
       el.removeEventListener("copy", onDomCopy, true);
       el.removeEventListener("paste", onDomPaste, true);
+      el.removeEventListener("mousedown", onMouseDownCapture, true);
+      el.removeEventListener("mouseup", onMouseUpBubble, false);
+      el.removeEventListener("mouseleave", onMouseLeaveEl);
+      window.removeEventListener("workbench:term-copy", onTermMenuCopy);
+      window.removeEventListener("workbench:term-paste", onTermMenuPaste);
+      window.removeEventListener("workbench:term-select-all", onTermMenuSelectAll);
       unsubPty();
       syncFramer.dispose();
-      fileLinkDisp.dispose();
+      linkProviderDisp.dispose();
       for (const d of csiDisposables) d.dispose();
       dataDisp.dispose();
       binaryDisp.dispose();
@@ -534,6 +789,7 @@ export function TerminalPane({
       termRef.current = null;
       fitRef.current = null;
       searchRef.current = null;
+      setHovered(null);
     };
   }, [session.id]);
 
@@ -545,16 +801,26 @@ export function TerminalPane({
   }, [theme]);
 
   // Auto-focus xterm when this pane is focused and keyboard focus belongs to the pane area.
+  // IMPORTANT: Do NOT call `fitRef.current?.fit()` here — calling `fit()` on
+  // focus triggers an xterm resize between mousedown and mouseup, canceling link clicks!
   useEffect(() => {
     if (focused && autoFocusTerminal && !searchOpen && viewMode === "terminal") {
       termRef.current?.focus();
+    }
+  }, [focused, autoFocusTerminal, searchOpen, viewMode]);
+
+  // Re-fit only when returning to terminal view from Thread or Diff view.
+  useEffect(() => {
+    if (viewMode !== "terminal") return;
+    const id = window.requestAnimationFrame(() => {
       try {
         fitRef.current?.fit();
       } catch {
         // ignore if hidden
       }
-    }
-  }, [focused, autoFocusTerminal, searchOpen, viewMode]);
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [viewMode]);
 
   // Native Tauri v2 OS file drag-and-drop (HTML5 onDrop does not fire in Tauri v2
   // webviews when `dragDropEnabled` is true, and DOM `File` lacks `.path`).
@@ -613,7 +879,11 @@ export function TerminalPane({
             const escaped = dropped.map(shellEscapePath).join(" ");
             if (escaped) {
               termRef.current?.focus();
-              void daemon.pastePty(sessionIdRef.current, escaped + " ");
+              if (termRef.current) {
+                termRef.current.paste(escaped + " ");
+              } else {
+                void daemon.pastePty(sessionIdRef.current, escaped + " ");
+              }
             }
           }
         } else {
@@ -651,14 +921,22 @@ export function TerminalPane({
       } else {
         const escaped = rawPaths.map(shellEscapePath).join(" ");
         if (escaped) {
-          void daemon.pastePty(session.id, escaped + " ");
+          if (termRef.current) {
+            termRef.current.paste(escaped + " ");
+          } else {
+            void daemon.pastePty(session.id, escaped + " ");
+          }
         }
       }
       return;
     }
     const text = e.dataTransfer.getData("text/plain");
     if (text) {
-      void daemon.pastePty(session.id, text);
+      if (termRef.current) {
+        termRef.current.paste(text);
+      } else {
+        void daemon.pastePty(session.id, text);
+      }
     }
   };
 
@@ -742,6 +1020,18 @@ export function TerminalPane({
               <Check className="w-3 h-3" /> Copied
             </span>
           )}
+          {linkError && (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium max-w-[220px] truncate"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--wb-error) 16%, transparent)",
+                color: "var(--wb-error)",
+              }}
+              title={linkError}
+            >
+              {linkError}
+            </span>
+          )}
 
           {/* Subtle hover-revealed pane utilities (keeps resting header whisper-clean!) */}
           <div className="flex items-center gap-0.5 opacity-0 group-hover/pane:opacity-100 transition-opacity">
@@ -799,7 +1089,9 @@ export function TerminalPane({
               onClick={() => {
                 const sel = termRef.current?.getSelection();
                 if (sel) {
-                  void navigator.clipboard.writeText(sel).then(flashCopied);
+                  void nativeCopyText(sel).then((ok) => {
+                    if (ok) flashCopied();
+                  });
                 }
               }}
               className="wb-hover p-1 rounded"
@@ -977,6 +1269,19 @@ export function TerminalPane({
         >
           <div ref={containerRef} className="h-full w-full" />
         </div>
+
+        {viewMode === "terminal" && hoveredLink && (
+          <div
+            className="pointer-events-none absolute left-2.5 bottom-2 z-20 max-w-[85%] truncate rounded-md border px-2 py-0.5 font-mono text-[11px] shadow-md backdrop-blur-sm"
+            style={{
+              backgroundColor: "color-mix(in srgb, var(--wb-surface-2) 92%, transparent)",
+              borderColor: "var(--wb-border)",
+              color: "var(--wb-fg)",
+            }}
+          >
+            {hoveredLink}
+          </div>
+        )}
 
         {viewMode === "thread" && (
           <div className="h-full w-full">

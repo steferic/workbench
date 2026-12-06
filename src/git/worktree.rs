@@ -11,6 +11,7 @@ use std::process::Command;
 /// Diff statistics from `git diff --shortstat`
 #[derive(Debug, Clone, Default)]
 pub struct DiffStat {
+    pub files_changed: usize,
     pub insertions: usize,
     pub deletions: usize,
 }
@@ -387,7 +388,10 @@ fn parse_shortstat(output: &str) -> DiffStat {
 
     for part in trimmed.split(',') {
         let part = part.trim();
-        if let Some(idx) = part.find("insertion") {
+        if let Some(idx) = part.find("file") {
+            let num_str: String = part[..idx].chars().filter(|c| c.is_ascii_digit()).collect();
+            stat.files_changed = num_str.parse().unwrap_or(0);
+        } else if let Some(idx) = part.find("insertion") {
             let num_str: String = part[..idx].chars().filter(|c| c.is_ascii_digit()).collect();
             stat.insertions = num_str.parse().unwrap_or(0);
         } else if let Some(idx) = part.find("deletion") {

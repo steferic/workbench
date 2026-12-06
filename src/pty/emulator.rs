@@ -37,6 +37,7 @@ pub trait TerminalEmulator: Send {
     fn process(&mut self, bytes: &[u8]);
     fn resize(&mut self, rows: u16, cols: u16);
     fn size(&self) -> (u16, u16);
+    fn is_alternate_screen(&self) -> bool;
     fn clear(&mut self);
     /// Authoritative VT byte stream that reproduces the current scrollback,
     /// visible screen, cursor state, and input modes when written to a fresh
@@ -80,6 +81,10 @@ impl TerminalEmulator for Vt100Emulator {
 
     fn size(&self) -> (u16, u16) {
         self.parser.screen().size()
+    }
+
+    fn is_alternate_screen(&self) -> bool {
+        self.parser.screen().alternate_screen()
     }
 
     fn clear(&mut self) {

@@ -36,6 +36,8 @@ use std::path::{Path, PathBuf};
 
 use crate::models::AgentType;
 
+pub use db::agy_transcript_for_session;
+pub(crate) use files::agy_user_request_text;
 pub use files::claude_log_for_session;
 
 /// Where a task sits in the agent's list.
@@ -82,6 +84,7 @@ pub struct TaskBatch {
 pub enum Provider {
     Claude,
     Codex,
+    Agy,
     OpenCode,
     Hermes,
     Pi,
@@ -103,6 +106,7 @@ impl Provider {
         match command {
             "claude" => Some(Provider::Claude),
             "codex" => Some(Provider::Codex),
+            "agy" => Some(Provider::Agy),
             "opencode" => Some(Provider::OpenCode),
             "hermes" => Some(Provider::Hermes),
             "pi" => Some(Provider::Pi),
@@ -112,7 +116,10 @@ impl Provider {
 
     /// Append-only log file vs. SQLite store.
     fn is_file_log(&self) -> bool {
-        matches!(self, Provider::Claude | Provider::Codex | Provider::Pi)
+        matches!(
+            self,
+            Provider::Claude | Provider::Codex | Provider::Agy | Provider::Pi
+        )
     }
 }
 
@@ -224,6 +231,8 @@ impl TaskTracker {
             }
             // `<stamp>_<id>.jsonl`, and `pi --session <id>` takes the id.
             Source::File(path) if self.provider == Provider::Pi => files::pi_session_id(path),
+            // `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`
+            Source::File(path) if self.provider == Provider::Agy => files::agy_session_id(path),
             // The rollout's *filename*, which is what `codex resume <id>`
             // reopens. Its `session_meta.session_id` is the lineage root
             // whenever the rollout was itself forked from another, so
@@ -250,6 +259,7 @@ impl TaskTracker {
         match self.provider {
             Provider::Claude => files::ingest_claude(&mut self.batches, value),
             Provider::Codex => files::ingest_codex(&mut self.batches, value),
+            Provider::Agy => files::ingest_agy(&mut self.batches, value),
             _ => {}
         }
     }
@@ -273,6 +283,20 @@ impl TaskTracker {
         if superseded || !self.source.as_ref().map(Source::still_there).unwrap_or(false) {
             self.reset();
             self.source = locate(ctx, claimed);
+        } else if self.provider == Provider::Agy {
+            // An agy conversation can appear in `conversation_summaries.db`
+            // slightly before its `transcript.jsonl` is flushed; promote to the
+            // file source once it exists so tasks, model, and rich thread view
+            // tail it automatically.
+            if let Some(Source::DbSession { db, session }) = self.source.as_ref() {
+                if let Some(root) = db.parent() {
+                    let transcript = db::agy_transcript_path(root, session);
+                    if transcript.is_file() {
+                        self.source = Some(Source::File(transcript));
+                        self.offset = 0;
+                    }
+                }
+            }
         }
         let Some(source) = self.source.clone() else {
             return;
@@ -343,6 +367,7 @@ impl TaskTracker {
                         match self.provider {
                             Provider::Claude => files::ingest_claude(&mut self.batches, &value),
                             Provider::Codex => files::ingest_codex(&mut self.batches, &value),
+                            Provider::Agy => files::ingest_agy(&mut self.batches, &value),
                             _ => {}
                         }
                     }
@@ -386,6 +411,7 @@ fn locate(ctx: &TaskSource, claimed: &HashSet<String>) -> Option<Source> {
             .map(Source::File),
         Provider::Codex => files::locate_codex(&files::codex_sessions_root(&home), ctx, claimed)
             .map(Source::File),
+        Provider::Agy => db::locate_agy(&db::agy_root(&home), ctx, claimed),
         Provider::Pi => {
             files::locate_pi(&files::pi_sessions_root(&home), ctx, claimed).map(Source::File)
         }

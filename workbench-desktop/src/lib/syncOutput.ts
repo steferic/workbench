@@ -148,7 +148,7 @@ export class SyncOutputFramer {
     this.flushTimer = window.setTimeout(() => {
       this.flushTimer = null;
       if (this.inSync) {
-        this.flushSync();
+        this.flushSync(true);
       }
     }, SAFETY_FLUSH_MS);
   }
@@ -160,9 +160,13 @@ export class SyncOutputFramer {
     }
   }
 
-  private flushSync(): void {
+  private flushSync(includeCarry = false): void {
     this.clearSafetyTimer();
     this.inSync = false;
+    if (includeCarry && this.carry) {
+      this.syncChunks.push(this.carry);
+      this.carry = null;
+    }
     if (this.syncChunks.length === 0) return;
     const merged = concatBytes(this.syncChunks);
     this.syncChunks = [];

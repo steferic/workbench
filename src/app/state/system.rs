@@ -1212,7 +1212,7 @@ impl SystemState {
         self.transcript_buffers.remove(&session_id);
         self.sync_output_buffers.remove(&session_id);
         if let Some(hub) = &self.pty_stream_hub {
-            hub.clear(session_id);
+            hub.prepare_for_session_start(session_id);
         }
     }
 

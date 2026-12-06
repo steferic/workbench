@@ -1,4 +1,4 @@
-import type { SessionDto } from "../types";
+import type { DiffStatDto, SessionDto } from "../types";
 
 const MONOGRAM_PALETTE = [
   { bg: "#5DA8A2", fg: "#0A1413" }, // teal
@@ -329,5 +329,81 @@ export function AgentStatusBadge({
       }}
       title="Ready (idle)"
     />
+  );
+}
+
+function formatDiffCount(n: number): string {
+  if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+/**
+ * High-contrast `+insertions` / `-deletions` pill with a subtle proportional
+ * green/red bottom bar so repo change magnitude is legible at a glance on dark
+ * translucent glass surfaces.
+ */
+export function DiffStatBadge({
+  stat,
+  className = "",
+  showBar = true,
+}: {
+  stat?: DiffStatDto | null;
+  className?: string;
+  showBar?: boolean;
+}) {
+  if (!stat) return null;
+  const ins = stat.insertions ?? 0;
+  const del = stat.deletions ?? 0;
+  if (ins === 0 && del === 0) return null;
+
+  const total = ins + del;
+  const insPct = total > 0 ? Math.round((ins / total) * 100) : 0;
+  const files = stat.files_changed ?? 0;
+  const tooltip = [
+    files > 0 ? `${files} ${files === 1 ? "file" : "files"} changed` : "Uncommitted changes",
+    `+${ins.toLocaleString()} / -${del.toLocaleString()}`,
+  ].join(" · ");
+
+  return (
+    <span
+      className={`relative inline-flex items-center gap-1.5 px-1.5 py-[2px] rounded-[5px] border font-mono text-[10.5px] font-semibold tabular-nums leading-none tracking-[-0.02em] overflow-hidden shrink-0 ${className}`}
+      style={{
+        backgroundColor: "rgba(0, 0, 0, 0.34)",
+        borderColor: "rgba(255, 255, 255, 0.09)",
+      }}
+      title={tooltip}
+    >
+      {ins > 0 && (
+        <span style={{ color: "var(--wb-success)" }}>+{formatDiffCount(ins)}</span>
+      )}
+      {del > 0 && (
+        <span style={{ color: "var(--wb-error)" }}>-{formatDiffCount(del)}</span>
+      )}
+      {showBar && (
+        <span
+          className="pointer-events-none absolute left-0 right-0 bottom-0 h-[1.5px] flex"
+          aria-hidden="true"
+        >
+          {ins > 0 && (
+            <span
+              style={{
+                width: `${insPct}%`,
+                backgroundColor: "var(--wb-success)",
+                opacity: 0.7,
+              }}
+            />
+          )}
+          {del > 0 && (
+            <span
+              style={{
+                width: `${100 - insPct}%`,
+                backgroundColor: "var(--wb-error)",
+                opacity: 0.75,
+              }}
+            />
+          )}
+        </span>
+      )}
+    </span>
   );
 }

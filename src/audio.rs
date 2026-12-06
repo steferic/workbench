@@ -1,8 +1,10 @@
 use rodio::source::Source;
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 use std::io::BufReader;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Brown noise generator source
 pub struct BrownNoiseSource {
@@ -91,7 +93,6 @@ impl AudioPlayer {
 }
 
 /// Looping audio player for ambient sounds (cross-platform via rodio).
-/// Replaces ffplay subprocess approach.
 pub struct LoopingAudio {
     player: Option<LoopingPlayer>,
     was_playing: bool,
@@ -119,7 +120,12 @@ impl LoopingAudio {
         }
         if should_play {
             if self.player.is_none() {
-                self.player = Self::create_player(self.wav_path);
+                match Self::create_player(self.wav_path) {
+                    Ok(player) => self.player = Some(player),
+                    Err(err) => {
+                        crate::logger::warn(format!("ambient sound {}: {err}", self.wav_path));
+                    }
+                }
             }
             if let Some(ref player) = self.player {
                 player.sink.play();
@@ -137,20 +143,184 @@ impl LoopingAudio {
         }
     }
 
-    fn create_player(path: &str) -> Option<LoopingPlayer> {
-        let (stream, stream_handle) = OutputStream::try_default().ok()?;
-        let sink = Sink::try_new(&stream_handle).ok()?;
-        let file = std::fs::File::open(path).ok()?;
-        let source = Decoder::new(BufReader::new(file)).ok()?;
-        let channels = source.channels();
-        let sample_rate = source.sample_rate();
-        let samples: Vec<i16> = source.collect();
-        let buffer = rodio::buffer::SamplesBuffer::new(channels, sample_rate, samples);
-        sink.append(buffer.repeat_infinite());
-        Some(LoopingPlayer {
+    fn create_player(path: &str) -> Result<LoopingPlayer, String> {
+        let file = std::fs::File::open(path).map_err(|e| format!("cannot open: {e}"))?;
+        // A Git LFS checkout without `git lfs pull` leaves a ~130-byte text
+        // pointer where the WAV should be; say so instead of "decode error".
+        if file.metadata().map(|m| m.len() < 1024).unwrap_or(false) {
+            return Err("file is a Git LFS pointer, not audio: run `git lfs pull`".into());
+        }
+        let (stream, stream_handle) =
+            OutputStream::try_default().map_err(|e| format!("no audio output: {e}"))?;
+        let sink = Sink::try_new(&stream_handle).map_err(|e| format!("no audio sink: {e}"))?;
+        // Streamed and looped as it plays: decoding a 60 MB WAV up front
+        // stalled the caller's event loop for seconds.
+        let source = Decoder::new_looped(BufReader::new(file))
+            .map_err(|e| format!("cannot decode: {e}"))?;
+        sink.append(source);
+        Ok(LoopingPlayer {
             _stream: stream,
             sink,
         })
     }
 }
 
+/// An internet radio stream played by an external player (VLC, mpv or
+/// ffplay), restarted with backoff when it exits.
+pub struct Radio {
+    url: &'static str,
+    child: Option<Child>,
+    started_at: Instant,
+    retry_at: Option<Instant>,
+    failures: u32,
+}
+
+impl Radio {
+    pub fn new(url: &'static str) -> Self {
+        Self {
+            url,
+            child: None,
+            started_at: Instant::now(),
+            retry_at: None,
+            failures: 0,
+        }
+    }
+
+    /// Sync the stream with the desired play state. Cheap to call every tick.
+    pub fn sync(&mut self, should_play: bool) {
+        if let Some(child) = self.child.as_mut() {
+            if let Ok(Some(status)) = child.try_wait() {
+                self.child = None;
+                if self.started_at.elapsed() >= Duration::from_secs(30) {
+                    self.failures = 0;
+                }
+                if should_play {
+                    crate::logger::warn(format!("radio player exited ({status}); restarting"));
+                    self.back_off();
+                }
+            }
+        }
+        if !should_play {
+            self.stop();
+            self.failures = 0;
+            self.retry_at = None;
+            return;
+        }
+        if self.child.is_some() || self.retry_at.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        match spawn_radio_player(self.url) {
+            Ok(child) => {
+                self.child = Some(child);
+                self.started_at = Instant::now();
+                self.retry_at = None;
+            }
+            Err(err) => {
+                crate::logger::warn(format!("radio: {err}"));
+                self.back_off();
+            }
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            if let Err(err) = child.kill() {
+                crate::logger::warn(format!("failed to stop radio process: {err}"));
+            }
+            let _ = child.wait();
+        }
+    }
+
+    fn back_off(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+        let secs = 2u64.saturating_pow(self.failures.min(6)).min(60);
+        self.retry_at = Some(Instant::now() + Duration::from_secs(secs));
+    }
+}
+
+impl Drop for Radio {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Players that can play an HTTP MP3 stream headless, best first, with the
+/// arguments each needs before the URL.
+const RADIO_PLAYERS: &[(&str, &[&str])] = &[
+    ("vlc", &["--intf", "dummy", "--no-video", "--quiet"]),
+    ("mpv", &["--no-video", "--really-quiet"]),
+    ("ffplay", &["-nodisp", "-loglevel", "quiet"]),
+];
+
+fn spawn_radio_player(url: &str) -> Result<Child, String> {
+    for (name, args) in RADIO_PLAYERS {
+        let Some(bin) = find_player(name) else {
+            continue;
+        };
+        return Command::new(&bin)
+            .args(*args)
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to start {}: {e}", bin.display()));
+    }
+    Err("no radio player found: install VLC, mpv or ffmpeg (ffplay)".into())
+}
+
+/// Find a player on PATH or where it is usually installed. A desktop app
+/// started from Finder or the Dock gets a bare PATH without Homebrew, and
+/// VLC's macOS app never puts itself on PATH at all.
+fn find_player(name: &str) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    if let Some(found) = dirs.iter().map(|d| d.join(name)).find(|p| p.is_file()) {
+        return Some(found);
+    }
+    if cfg!(target_os = "macos") && name == "vlc" {
+        let app = PathBuf::from("/Applications/VLC.app/Contents/MacOS/VLC");
+        if app.is_file() {
+            return Some(app);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ambient_sounds_decode_as_looping_audio() {
+        for name in ["ocean_waterside", "wind_chimes", "rainforest_rain"] {
+            let path = format!("{}/assets/sounds/{name}.wav", env!("CARGO_MANIFEST_DIR"));
+            let file = std::fs::File::open(&path).unwrap();
+            if file.metadata().unwrap().len() < 1024 {
+                eprintln!("skipping {name}: Git LFS pointer, run `git lfs pull`");
+                continue;
+            }
+            let mut source = Decoder::new_looped(BufReader::new(file)).unwrap();
+            assert!(source.sample_rate() > 0, "{name}");
+            assert!(source.by_ref().take(4096).any(|s| s != 0), "{name} is silent");
+        }
+    }
+
+    #[test]
+    fn a_missing_player_is_not_found() {
+        assert_eq!(find_player("no-such-radio-player-xyz"), None);
+    }
+
+    #[test]
+    fn radio_backs_off_instead_of_respawning_every_tick() {
+        let mut radio = Radio::new("http://127.0.0.1:9/none");
+        radio.back_off();
+        let first = radio.retry_at.unwrap();
+        radio.back_off();
+        assert!(radio.retry_at.unwrap() > first);
+        radio.sync(false);
+        assert!(radio.retry_at.is_none() && radio.failures == 0);
+    }
+}

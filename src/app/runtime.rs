@@ -1,5 +1,5 @@
 use crate::app::{Action, AppState, Toast, ToastLevel};
-use crate::audio::{AudioPlayer, LoopingAudio};
+use crate::audio::{AudioPlayer, LoopingAudio, Radio};
 use crate::models::Workspace;
 use crate::persistence;
 use crate::pty::PtyManager;
@@ -14,7 +14,6 @@ use super::session_start::{process_startup_queue, queue_selected_workspace_sessi
 
 // Audio constants
 const WRTI_STREAM_URL: &str = "https://wrti-live.streamguys1.com/classical-mp3";
-const VLC_BINARY: &str = "vlc";
 const OCEAN_WAV: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/assets/sounds/ocean_waterside.wav"
@@ -47,15 +46,6 @@ fn has_ambient_animation(state: &AppState) -> bool {
         .workspaces
         .iter()
         .any(|ws| state.is_workspace_working(ws.id))
-}
-
-fn stop_radio_process(mut child: std::process::Child) {
-    if let Err(err) = child.kill() {
-        crate::logger::warn(format!("failed to stop radio process: {err}"));
-    }
-    if let Err(err) = child.wait() {
-        crate::logger::warn(format!("failed to wait for radio process: {err}"));
-    }
 }
 
 pub async fn run_tui(initial_workspace: Option<PathBuf>, use_alternate_screen: bool) -> Result<()> {
@@ -239,7 +229,7 @@ async fn run_main_loop(
     let mut audio_was_playing = false;
 
     // Looping ambient audio processes
-    let mut radio_process: Option<std::process::Child> = None;
+    let mut radio = Radio::new(WRTI_STREAM_URL);
     let mut ocean = LoopingAudio::new(OCEAN_WAV);
     let mut chimes = LoopingAudio::new(CHIMES_WAV);
     let mut rain = LoopingAudio::new(RAIN_WAV);
@@ -399,27 +389,8 @@ async fn run_main_loop(
             audio_was_playing = state.system.brown_noise_playing;
         }
 
-        // Sync classical radio stream (VLC-based, auto-restarts on crash)
-        if let Some(ref mut child) = radio_process {
-            if let Ok(Some(_)) = child.try_wait() {
-                radio_process = None;
-            }
-        }
-        let should_play_radio = state.system.classical_radio_playing;
-        let is_playing_radio = radio_process.is_some();
-        if should_play_radio && !is_playing_radio {
-            radio_process = std::process::Command::new(VLC_BINARY)
-                .args(["--intf", "dummy", "--no-video", "--quiet", WRTI_STREAM_URL])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .ok();
-        } else if !should_play_radio && is_playing_radio {
-            if let Some(child) = radio_process.take() {
-                stop_radio_process(child);
-            }
-        }
+        // Sync classical radio stream (restarts with backoff if it exits)
+        radio.sync(state.system.classical_radio_playing);
 
         // Sync looping ambient sounds
         ocean.sync(state.system.ocean_waves_playing);
@@ -436,9 +407,7 @@ async fn run_main_loop(
         }
 
         if state.system.should_quit {
-            if let Some(child) = radio_process.take() {
-                stop_radio_process(child);
-            }
+            radio.stop();
             ocean.kill();
             chimes.kill();
             rain.kill();

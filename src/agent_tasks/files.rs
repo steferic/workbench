@@ -50,6 +50,13 @@ pub(super) fn model_in(provider: super::Provider, v: &Value) -> Option<String> {
             }
             v.pointer("/payload/model")?.as_str()?
         }
+        // Antigravity (`agy`) writes `model` on each `PLANNER_RESPONSE` line.
+        super::Provider::Agy => {
+            if v.get("type").and_then(Value::as_str)? != "PLANNER_RESPONSE" {
+                return None;
+            }
+            v.get("model")?.as_str()?
+        }
         // pi says it twice, and both are worth reading. `model_change` lands
         // when the session opens and again on every switch, so the model is
         // known before the first answer; every assistant message then carries
@@ -622,4 +629,90 @@ pub(super) fn locate_pi(
         }
     }
     newest.map(|(_, path)| path)
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity CLI (`agy`)
+// ---------------------------------------------------------------------------
+
+/// Extract the conversation uuid from
+/// `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`.
+pub(super) fn agy_session_id(path: &Path) -> Option<String> {
+    let logs_dir = path.parent()?;
+    if logs_dir.file_name().and_then(|n| n.to_str()) != Some("logs") {
+        return None;
+    }
+    let sys_dir = logs_dir.parent()?;
+    if sys_dir.file_name().and_then(|n| n.to_str()) != Some(".system_generated") {
+        return None;
+    }
+    let id = sys_dir.parent()?.file_name()?.to_string_lossy();
+    let dashes: Vec<usize> = id.match_indices('-').map(|(i, _)| i).collect();
+    (id.len() == 36 && dashes == [8, 13, 18, 23]).then(|| id.into_owned())
+}
+
+/// Extract the plain user message from `agy`'s `<USER_REQUEST>...</USER_REQUEST>` wrapper.
+pub(crate) fn agy_user_request_text(content: &str) -> &str {
+    if let Some(start) = content.find("<USER_REQUEST>") {
+        let rest = &content[start + "<USER_REQUEST>".len()..];
+        if let Some(end) = rest.find("</USER_REQUEST>") {
+            return rest[..end].trim();
+        }
+        return rest.trim();
+    }
+    content.trim()
+}
+
+pub(super) fn ingest_agy(batches: &mut BatchBuilder, v: &Value) {
+    let ts = timestamp(v.get("created_at"));
+    match v.get("type").and_then(Value::as_str) {
+        Some("USER_INPUT") => {
+            if let Some(content) = v.get("content").and_then(Value::as_str) {
+                let text = agy_user_request_text(content);
+                if !text.is_empty() {
+                    batches.note_prompt(text, ts);
+                }
+            }
+        }
+        Some("PLANNER_RESPONSE") => {
+            let Some(calls) = v.get("tool_calls").and_then(Value::as_array) else {
+                return;
+            };
+            for call in calls {
+                if call.get("name").and_then(Value::as_str) != Some("update_steps") {
+                    continue;
+                }
+                let Some(steps_raw) = call.pointer("/args/steps") else {
+                    continue;
+                };
+                let parsed_steps: Option<Value> = match steps_raw {
+                    Value::Array(_) => Some(steps_raw.clone()),
+                    Value::String(s) => serde_json::from_str(s).ok(),
+                    _ => None,
+                };
+                let Some(steps) = parsed_steps.as_ref().and_then(Value::as_array) else {
+                    continue;
+                };
+                let tasks: Vec<AgentTask> = steps
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, step)| {
+                        let subject = step.get("title").and_then(Value::as_str)?;
+                        let state = match step.get("status").and_then(Value::as_str) {
+                            Some("in_progress") => TaskState::InProgress,
+                            Some("done" | "skipped" | "failed") => TaskState::Completed,
+                            _ => TaskState::Pending,
+                        };
+                        Some(AgentTask {
+                            id: (i + 1).to_string(),
+                            subject: subject.to_string(),
+                            state,
+                        })
+                    })
+                    .collect();
+                batches.replace_tasks(tasks, ts);
+            }
+        }
+        _ => {}
+    }
 }

@@ -29,6 +29,7 @@ export interface ThemePaletteDto {
 }
 
 export interface DiffStatDto {
+  files_changed?: number;
   insertions: number;
   deletions: number;
 }

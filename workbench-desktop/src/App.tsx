@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { DesktopSnapshot, SessionDto } from "./types";
 import { daemon, isTauriEnv } from "./lib/daemon";
+import { nativeCopyText, nativeReadClipboard } from "./lib/files";
 import { applyThemeCss } from "./lib/theme";
 import {
   buildDefaultLayout,
@@ -46,10 +47,71 @@ import { ParallelModal } from "./components/ParallelModal";
 import { MediaOverlay } from "./components/MediaOverlay";
 import { SettingsModal } from "./components/SettingsModal";
 import { PreviewPane } from "./components/PreviewPane";
-import { AgentStatusBadge, ProviderIcon } from "./components/Icons";
+import { AgentStatusBadge, DiffStatBadge, ProviderIcon } from "./components/Icons";
 
 const isMac =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const ZOOM_STORAGE_KEY = "workbench.desktop.zoom.v1";
+const MIN_ZOOM = 0.75;
+const MAX_ZOOM = 1.6;
+const ZOOM_STEP = 0.1;
+
+function clampZoom(z: number): number {
+  return Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z)) * 100) / 100;
+}
+
+function isEditableNonXterm(
+  el: Element | null,
+): el is HTMLInputElement | HTMLTextAreaElement {
+  return (
+    (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+    !el.classList.contains("xterm-helper-textarea") &&
+    !el.readOnly &&
+    !el.disabled
+  );
+}
+
+function insertTextIntoEditable(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+) {
+  el.focus();
+  const prev = el.value;
+  try {
+    if (document.execCommand("insertText", false, text) && el.value !== prev) {
+      return;
+    }
+  } catch {
+    // fall through to controlled value setter
+  }
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  const next = el.value.slice(0, start) + text + el.value.slice(end);
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  if (setter) {
+    setter.call(el, next);
+  } else {
+    el.value = next;
+  }
+  const caret = start + text.length;
+  el.setSelectionRange(caret, caret);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function loadSavedZoom(): number {
+  try {
+    const raw = window.localStorage.getItem(ZOOM_STORAGE_KEY);
+    if (!raw) return 1;
+    const n = Number(raw);
+    return Number.isFinite(n) ? clampZoom(n) : 1;
+  } catch {
+    return 1;
+  }
+}
 
 async function sendBlockedNotification(title: string, body: string) {
   if (!isTauriEnv()) return;
@@ -82,6 +144,7 @@ export function App() {
   );
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
   const [focusArea, setFocusArea] = useState<"pane" | "agents">("pane");
+  const [zoomLevel, setZoomLevel] = useState<number>(() => loadSavedZoom());
   const [mainViewMode, setMainViewMode] = useState<"terminal" | "thread" | "diff">("terminal");
   const [newMenuOpen, setNewMenuOpen] = useState(false);
 
@@ -111,6 +174,27 @@ export function App() {
   useEffect(() => {
     saveLayouts(layoutsByWs);
   }, [layoutsByWs]);
+
+  // Apply global UI + terminal zoom (`Cmd/Ctrl +`, `-`, `0`) via native Tauri WebView zoom.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ZOOM_STORAGE_KEY, String(zoomLevel));
+    } catch {
+      // ignore storage quota errors
+    }
+    (window as Window & { __wbZoom?: number }).__wbZoom = zoomLevel;
+    if (isTauriEnv()) {
+      void import("@tauri-apps/api/webview")
+        .then(({ getCurrentWebview }) => getCurrentWebview().setZoom(zoomLevel))
+        .then(() => {
+          window.setTimeout(() => window.dispatchEvent(new Event("resize")), 40);
+        })
+        .catch(() => {});
+    } else {
+      document.documentElement.style.fontSize = `${Math.round(16 * zoomLevel)}px`;
+      window.dispatchEvent(new Event("resize"));
+    }
+  }, [zoomLevel]);
 
   // Connect to daemon & listen for snapshots and push events.
   useEffect(() => {
@@ -204,7 +288,69 @@ export function App() {
           else if (act === "toggle_sidebar") setSidebarOpen((v) => !v);
           else if (act === "toggle_split") void daemon.cmd("session.toggle_split");
           else if (act === "toggle_inspector") setInspectorOpen((v) => !v);
-          else if (act === "open_workspace" && event.payload?.workspace) {
+          else if (act === "zoom_in") setZoomLevel((z) => clampZoom(z + ZOOM_STEP));
+          else if (act === "zoom_out") setZoomLevel((z) => clampZoom(z - ZOOM_STEP));
+          else if (act === "zoom_reset") setZoomLevel(1);
+          else if (act === "copy") {
+            const active = document.activeElement;
+            if (isEditableNonXterm(active)) {
+              const start = active.selectionStart ?? 0;
+              const end = active.selectionEnd ?? 0;
+              if (end > start) {
+                void nativeCopyText(active.value.slice(start, end));
+                return;
+              }
+            }
+            const inXterm =
+              active instanceof HTMLElement &&
+              (active.classList.contains("xterm-helper-textarea") ||
+                Boolean(active.closest(".xterm")));
+            if (inXterm) {
+              window.dispatchEvent(new CustomEvent("workbench:term-copy"));
+              return;
+            }
+            const domSel = window.getSelection()?.toString() ?? "";
+            if (domSel.length > 0) {
+              void nativeCopyText(domSel);
+            } else {
+              window.dispatchEvent(new CustomEvent("workbench:term-copy"));
+            }
+          } else if (act === "paste") {
+            const active = document.activeElement;
+            void nativeReadClipboard().then((clip) => {
+              if (!clip.text && !clip.imagePath) return;
+              if (isEditableNonXterm(active) && clip.text) {
+                insertTextIntoEditable(active, clip.text);
+                return;
+              }
+              if (
+                active instanceof HTMLElement &&
+                active.isContentEditable &&
+                clip.text
+              ) {
+                document.execCommand("insertText", false, clip.text);
+                return;
+              }
+              window.dispatchEvent(
+                new CustomEvent("workbench:term-paste", { detail: clip }),
+              );
+            });
+          } else if (act === "select_all") {
+            const active = document.activeElement;
+            if (isEditableNonXterm(active)) {
+              active.select();
+              return;
+            }
+            const inXterm =
+              active instanceof HTMLElement &&
+              (active.classList.contains("xterm-helper-textarea") ||
+                Boolean(active.closest(".xterm")));
+            if (inXterm || !active || active === document.body) {
+              window.dispatchEvent(new CustomEvent("workbench:term-select-all"));
+            } else {
+              document.execCommand("selectAll");
+            }
+          } else if (act === "open_workspace" && event.payload?.workspace) {
             void daemon.cmd("workspace.add", { path: event.payload.workspace });
           }
         },
@@ -593,6 +739,15 @@ export function App() {
           e.preventDefault();
           handleClosePane(effectiveFocusedPaneId);
         }
+      } else if (mod && (key === "=" || key === "+")) {
+        e.preventDefault();
+        setZoomLevel((z) => clampZoom(z + ZOOM_STEP));
+      } else if (mod && (key === "-" || key === "_")) {
+        e.preventDefault();
+        setZoomLevel((z) => clampZoom(z - ZOOM_STEP));
+      } else if (mod && key === "0") {
+        e.preventDefault();
+        setZoomLevel(1);
       } else if (mod && key === ",") {
         e.preventDefault();
         setSettingsOpen((v) => !v);
@@ -951,6 +1106,7 @@ export function App() {
                 >
                   <FileDiff className="w-3.5 h-3.5 opacity-80" />
                   <span>Changes</span>
+                  <DiffStatBadge stat={selectedWs?.diff_stat} showBar={false} />
                 </button>
               </>
             )}

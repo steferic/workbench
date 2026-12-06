@@ -341,3 +341,180 @@ fn last_prompt(
     }
     None
 }
+
+// ---------------------------------------------------------------------------
+// Antigravity CLI (`agy`)
+// ---------------------------------------------------------------------------
+
+pub(super) fn agy_root(home: &Path) -> PathBuf {
+    home.join(".gemini").join("antigravity-cli")
+}
+
+pub(super) fn agy_summaries_db(root: &Path) -> PathBuf {
+    root.join("conversation_summaries.db")
+}
+
+pub(super) fn agy_transcript_path(root: &Path, id: &str) -> PathBuf {
+    root.join("brain")
+        .join(id)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript.jsonl")
+}
+
+pub fn agy_transcript_for_session(conversation_id: &str) -> Option<PathBuf> {
+    let root = agy_root(&dirs::home_dir()?);
+    let path = agy_transcript_path(&root, conversation_id);
+    path.is_file().then_some(path)
+}
+
+fn percent_decode_path(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push(((a << 4) | b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn normalize_uri_path(uri: &str) -> Option<PathBuf> {
+    let raw = uri.strip_prefix("file://").unwrap_or(uri);
+    let decoded = percent_decode_path(raw);
+    let trimmed = if decoded.len() > 1 {
+        decoded.trim_end_matches('/')
+    } else {
+        decoded.as_str()
+    };
+    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+}
+
+fn agy_workspace_matches(workspace_uris_json: &str, cwd: &Path) -> bool {
+    let Ok(Value::Array(uris)) = serde_json::from_str::<Value>(workspace_uris_json) else {
+        return false;
+    };
+    let cwd_norm = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    uris.iter().filter_map(Value::as_str).any(|uri| {
+        let Some(p) = normalize_uri_path(uri) else {
+            return false;
+        };
+        if p == cwd || p == cwd_norm {
+            return true;
+        }
+        p.canonicalize().ok().is_some_and(|c| c == cwd_norm)
+    })
+}
+
+fn parse_agy_timestamp(raw: &str) -> Option<chrono::DateTime<Utc>> {
+    // SQLite rows look like `2026-12-06 01:41:37.197295+00:00` (space instead of 'T').
+    let normalized = if raw.len() >= 11 && raw.as_bytes()[10] == b' ' {
+        format!("{}T{}", &raw[..10], &raw[11..])
+    } else {
+        raw.to_string()
+    };
+    chrono::DateTime::parse_from_rfc3339(&normalized)
+        .ok()
+        .map(|dt| dt.with_timezone(&Utc))
+}
+
+fn agy_source_for_id(root: &Path, db: &Path, id: String) -> Source {
+    let transcript = agy_transcript_path(root, &id);
+    if transcript.is_file() {
+        Source::File(transcript)
+    } else {
+        Source::DbSession {
+            db: db.to_path_buf(),
+            session: id,
+        }
+    }
+}
+
+/// Locate the Antigravity CLI (`agy`) conversation belonging to this workbench
+/// session via `~/.gemini/antigravity-cli/conversation_summaries.db`.
+pub(super) fn locate_agy(
+    root: &Path,
+    ctx: &TaskSource,
+    claimed: &HashSet<String>,
+) -> Option<Source> {
+    let db = agy_summaries_db(root);
+
+    // 1. If we already know the conversation id we resumed, bind directly to it.
+    if let Some(id) = ctx.conversation.as_deref() {
+        let transcript = agy_transcript_path(root, id);
+        if transcript.is_file() {
+            let source = Source::File(transcript);
+            if !claimed.contains(&source.key()) {
+                return Some(source);
+            }
+        }
+        if let Some(conn) = open(&db) {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT 1 FROM conversation_summaries WHERE conversation_id = ?1 LIMIT 1",
+                    [id],
+                    |_| Ok(true),
+                )
+                .unwrap_or(false);
+            if exists {
+                let source = agy_source_for_id(root, &db, id.to_string());
+                if !claimed.contains(&source.key()) {
+                    return Some(source);
+                }
+            }
+        }
+    }
+
+    // 2. Otherwise match the newest unclaimed top-level conversation in `ctx.cwd`
+    //    touched since this session spawned.
+    let conn = open(&db)?;
+    let cutoff = ctx
+        .spawned_at
+        .map(|at| at - ChronoDuration::seconds(5))
+        .unwrap_or_else(|| ctx.started_at - ChronoDuration::minutes(1));
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT conversation_id, last_modified_time, workspace_uris \
+             FROM conversation_summaries \
+             WHERE parent_conversation_id = '' \
+             ORDER BY last_modified_time DESC \
+             LIMIT 200",
+        )
+        .ok()?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .ok()?;
+
+    for (id, modified_raw, workspace_uris) in rows.flatten() {
+        let Some(modified) = parse_agy_timestamp(&modified_raw) else {
+            continue;
+        };
+        if modified < cutoff {
+            break;
+        }
+        if !agy_workspace_matches(&workspace_uris, &ctx.cwd) {
+            continue;
+        }
+        let source = agy_source_for_id(root, &db, id);
+        if !claimed.contains(&source.key()) {
+            return Some(source);
+        }
+    }
+    None
+}

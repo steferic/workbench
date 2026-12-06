@@ -102,6 +102,7 @@ pub fn read_more(path: &Path, provider: Provider, from: Cursor, out: &mut Vec<Me
                 match provider {
                     Provider::Claude => claude(&value, out),
                     Provider::Codex => codex(&value, out),
+                    Provider::Agy => agy(&value, out),
                     Provider::Pi => pi(&value, out),
                     _ => {}
                 }
@@ -246,6 +247,41 @@ fn tool_line(name: &str, input: Option<&Value>) -> String {
             format!("{name} · {first}")
         }
         None => name.to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity CLI (`agy`)
+// ---------------------------------------------------------------------------
+
+fn agy(v: &Value, out: &mut Vec<Message>) {
+    let at = v.get("created_at").and_then(Value::as_str);
+    match v.get("type").and_then(Value::as_str) {
+        Some("USER_INPUT") => {
+            if let Some(content) = v.get("content").and_then(Value::as_str) {
+                let text = crate::agent_tasks::agy_user_request_text(content);
+                if !is_plumbing(text) {
+                    push(out, Role::You, text, at);
+                }
+            }
+        }
+        Some("PLANNER_RESPONSE") => {
+            if let Some(content) = v.get("content").and_then(Value::as_str) {
+                push(out, Role::Agent, content, at);
+            }
+            if let Some(calls) = v.get("tool_calls").and_then(Value::as_array) {
+                for call in calls {
+                    let name = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+                    push(
+                        out,
+                        Role::Tool,
+                        &tool_line(short_name(name), call.get("args")),
+                        at,
+                    );
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -630,5 +666,23 @@ mod tests {
 
         let messages = read(file.path(), Provider::Claude, 5);
         assert_eq!(messages[0].text, long);
+    }
+
+    #[test]
+    fn an_agy_transcript_reads_as_a_conversation() {
+        let file = write_log(&[
+            r#"{"type":"USER_INPUT","created_at":"2026-12-06T01:40:00Z","content":"<USER_REQUEST>\nfix agy resume\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nfoo\n</ADDITIONAL_METADATA>"}"#,
+            r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-06T01:40:02Z","model":"gemini-4-neon-high","tool_calls":[{"name":"read_file","args":{"Path":"/repo/src/main.rs"}}]}"#,
+            r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-06T01:40:05Z","model":"gemini-4-neon-high","content":"Done! agy now resumes properly."}"#,
+        ]);
+
+        let messages = read(file.path(), Provider::Agy, 20);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].role, Role::You);
+        assert_eq!(messages[0].text, "fix agy resume");
+        assert_eq!(messages[1].role, Role::Tool);
+        assert_eq!(messages[1].text, "read_file");
+        assert_eq!(messages[2].role, Role::Agent);
+        assert_eq!(messages[2].text, "Done! agy now resumes properly.");
     }
 }

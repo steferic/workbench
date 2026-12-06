@@ -15,7 +15,7 @@ use crate::app::{
     process_action, process_startup_queue, queue_selected_workspace_sessions,
     start_workspace_sessions, Action, AppState,
 };
-use crate::audio::{AudioPlayer, LoopingAudio};
+use crate::audio::{AudioPlayer, LoopingAudio, Radio};
 use crate::models::{AgentType, SessionStatus, Workspace};
 use crate::persistence;
 use crate::pty::PtyManager;
@@ -35,7 +35,6 @@ use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 const WRTI_STREAM_URL: &str = "https://wrti-live.streamguys1.com/classical-mp3";
-const VLC_BINARY: &str = "vlc";
 const OCEAN_WAV: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/assets/sounds/ocean_waterside.wav"
@@ -68,6 +67,20 @@ pub fn runtime_dir() -> Result<PathBuf> {
 
 pub fn daemon_info_path() -> Result<PathBuf> {
     Ok(runtime_dir()?.join("daemon.json"))
+}
+
+pub fn pty_snapshots_dir() -> Result<PathBuf> {
+    Ok(runtime_dir()?.join("pty-snapshots"))
+}
+
+fn all_session_ids(state: &AppState) -> HashSet<Uuid> {
+    state
+        .data
+        .sessions
+        .values()
+        .flatten()
+        .map(|s| s.id)
+        .collect()
 }
 
 fn write_daemon_info(info: &DaemonInfo) -> Result<()> {
@@ -228,6 +241,7 @@ pub fn ensure_running(initial_workspace: Option<&Path>) -> Result<DaemonInfo> {
 
     let exe = std::env::current_exe().context("locate workbench executable")?;
     let mut cmd = std::process::Command::new(exe);
+    crate::pty::sanitize_std_command_env(&mut cmd);
     cmd.arg("daemon").arg("run");
     if let Some(ws) = initial_workspace {
         cmd.arg("--workspace").arg(ws);
@@ -510,10 +524,21 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
         let _ = register_or_select_workspace(&mut state, &path, None);
     }
 
+    // Rehydrate terminal scrollback snapshots persisted before the previous
+    // daemon exit so panes retain their prior screen/scrollback across restarts.
+    let snapshots_dir = pty_snapshots_dir().ok();
+    if let Some(dir) = snapshots_dir.as_deref() {
+        let valid_ids = all_session_ids(&state);
+        let restored = pty_hub.load_snapshots(dir, &valid_ids);
+        if restored > 0 {
+            crate::logger::info(format!("restored {restored} PTY scrollback snapshot(s)"));
+        }
+    }
+
     let (action_tx, mut action_rx) = mpsc::unbounded_channel::<Action>();
     let (pty_tx, mut pty_rx) = mpsc::channel::<Action>(256);
     let (req_tx, mut req_rx) = mpsc::unbounded_channel::<DaemonRequest>();
-    let pty_manager = PtyManager::new();
+    let pty_manager = PtyManager::new_native();
 
     // Start persisted sessions for the selected workspace.
     queue_selected_workspace_sessions(&mut state);
@@ -561,7 +586,7 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
 
     let mut audio_player: Option<AudioPlayer> = None;
     let mut audio_was_playing = false;
-    let mut radio_process: Option<std::process::Child> = None;
+    let mut radio = Radio::new(WRTI_STREAM_URL);
     let mut ocean = LoopingAudio::new(OCEAN_WAV);
     let mut chimes = LoopingAudio::new(CHIMES_WAV);
     let mut rain = LoopingAudio::new(RAIN_WAV);
@@ -570,6 +595,7 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
     tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     let mut last_snap_push = Instant::now();
+    let mut last_pty_snapshot_save = Instant::now();
     let mut snap_dirty = true;
     let mut known_blocked: HashSet<Uuid> = HashSet::new();
     let mut last_active_media: Option<String> = None;
@@ -816,25 +842,7 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
             }
             audio_was_playing = state.system.brown_noise_playing;
         }
-        if let Some(ref mut child) = radio_process {
-            if let Ok(Some(_)) = child.try_wait() {
-                radio_process = None;
-            }
-        }
-        if state.system.classical_radio_playing && radio_process.is_none() {
-            radio_process = std::process::Command::new(VLC_BINARY)
-                .args(["--intf", "dummy", "--no-video", "--quiet", WRTI_STREAM_URL])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .ok();
-        } else if !state.system.classical_radio_playing {
-            if let Some(mut child) = radio_process.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
+        radio.sync(state.system.classical_radio_playing);
         ocean.sync(state.system.ocean_waves_playing);
         chimes.sync(state.system.wind_chimes_playing);
         rain.sync(state.system.rainforest_rain_playing);
@@ -844,11 +852,16 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
             state.system.should_quit = true;
         }
 
-        if state.system.should_quit {
-            if let Some(mut child) = radio_process.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+        if let Some(dir) = snapshots_dir.as_deref() {
+            if last_pty_snapshot_save.elapsed() >= Duration::from_secs(30) {
+                let valid_ids = all_session_ids(&state);
+                pty_hub.save_snapshots(dir, &valid_ids, true);
+                last_pty_snapshot_save = Instant::now();
             }
+        }
+
+        if state.system.should_quit {
+            radio.stop();
             ocean.kill();
             chimes.kill();
             rain.kill();
@@ -858,6 +871,10 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
 
     server_handle.abort();
     remove_daemon_info_if_mine(pid);
+    if let Some(dir) = snapshots_dir.as_deref() {
+        let valid_ids = all_session_ids(&state);
+        pty_hub.save_snapshots(dir, &valid_ids, false);
+    }
     crate::app::cleanup::shutdown(&mut state);
     state.system.helpers.recover();
     crate::app::comms_tick::retire_all(&mut state);
@@ -1410,12 +1427,16 @@ fn handle_command(
             let provider = match session.agent_type.command() {
                 "claude" => Some(crate::agent_tasks::Provider::Claude),
                 "codex" => Some(crate::agent_tasks::Provider::Codex),
+                "agy" => Some(crate::agent_tasks::Provider::Agy),
                 "pi" => Some(crate::agent_tasks::Provider::Pi),
                 _ => None,
             };
             let log_path = session.journal_path.clone().or_else(|| {
-                let fmt = crate::scrollback::LogFormat::for_agent(&session.agent_type)?;
                 let conv = session.provider_session_id.as_deref()?;
+                if session.agent_type.command() == "agy" {
+                    return crate::agent_tasks::agy_transcript_for_session(conv);
+                }
+                let fmt = crate::scrollback::LogFormat::for_agent(&session.agent_type)?;
                 crate::scrollback::log_path(fmt, conv)
             });
 

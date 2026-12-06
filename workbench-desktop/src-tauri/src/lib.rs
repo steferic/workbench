@@ -96,6 +96,46 @@ fn daemon_stderr_log_path() -> Option<PathBuf> {
     Some(dir.join("daemon-startup.log"))
 }
 
+fn is_leaked_dev_env(key: &str) -> bool {
+    key.starts_with("npm_")
+        || matches!(
+            key,
+            "INIT_CWD"
+                | "NODE"
+                | "OUT_DIR"
+                | "CARGO_MANIFEST_DIR"
+                | "CARGO_MANIFEST_PATH"
+        )
+        || key.starts_with("CARGO_PKG_")
+        || key.starts_with("TAURI_")
+}
+
+fn sanitize_dev_env(cmd: &mut Command) {
+    let had_npm_lifecycle = std::env::var_os("npm_lifecycle_event").is_some();
+    for (key, _) in std::env::vars_os() {
+        if let Some(name) = key.to_str() {
+            if is_leaked_dev_env(name) {
+                cmd.env_remove(&key);
+            }
+        }
+    }
+    if had_npm_lifecycle {
+        if let Some(path_os) = std::env::var_os("PATH") {
+            let cleaned: Vec<PathBuf> = std::env::split_paths(&path_os)
+                .filter(|dir| {
+                    let s = dir.to_string_lossy();
+                    !s.ends_with("/node_modules/.bin")
+                        && !s.ends_with("\\node_modules\\.bin")
+                        && !s.contains("@npmcli/run-script/lib/node-gyp-bin")
+                })
+                .collect();
+            if let Ok(joined) = std::env::join_paths(cleaned) {
+                cmd.env("PATH", joined);
+            }
+        }
+    }
+}
+
 fn spawn_daemon(
     initial_workspace: Option<&str>,
 ) -> Result<(PathBuf, std::process::Child, Option<PathBuf>), String> {
@@ -108,6 +148,7 @@ fn spawn_daemon(
         .unwrap_or_else(Stdio::null);
 
     let mut cmd = Command::new(&cli);
+    sanitize_dev_env(&mut cmd);
     cmd.arg("daemon").arg("run");
     if let Some(ws) = initial_workspace {
         cmd.arg("--workspace").arg(ws);
@@ -236,11 +277,202 @@ fn spawn_os_open(target: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct ClipboardPayload {
+    text: Option<String>,
+    image_path: Option<String>,
+}
+
+/// Write UTF-8 text directly to the OS clipboard, bypassing WKWebView's
+/// restricted `navigator.clipboard.writeText()` API.
+#[tauri::command]
+fn clipboard_write_text(text: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut child = Command::new("/usr/bin/pbcopy")
+            .env("LANG", "en_US.UTF-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to launch pbcopy: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| format!("failed to write to pbcopy: {e}"))?;
+        }
+        let status = child
+            .wait()
+            .map_err(|e| format!("pbcopy wait failed: {e}"))?;
+        if !status.success() {
+            return Err(format!("pbcopy exited with {status}"));
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for (bin, args) in [
+            ("wl-copy", &[][..]),
+            ("xclip", &["-selection", "clipboard"][..]),
+            ("xsel", &["--clipboard", "--input"][..]),
+        ] {
+            if let Ok(mut child) = Command::new(bin)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                if child.wait().map(|s| s.success()).unwrap_or(false) {
+                    return Ok(());
+                }
+            }
+        }
+        return Err("no clipboard utility (wl-copy, xclip, xsel) found".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut child = Command::new("clip")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to launch clip: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| format!("failed to write to clip: {e}"))?;
+        }
+        let _ = child.wait();
+        return Ok(());
+    }
+}
+
+/// Read text (or save a pasted screenshot image to temp file) directly from the
+/// OS clipboard, bypassing WKWebView's broken `navigator.clipboard.readText()`.
+#[tauri::command]
+fn clipboard_read() -> Result<ClipboardPayload, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = Command::new("/usr/bin/pbpaste")
+            .env("LANG", "en_US.UTF-8")
+            .output()
+        {
+            if out.status.success() && !out.stdout.is_empty() {
+                let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                if !text.is_empty() {
+                    return Ok(ClipboardPayload {
+                        text: Some(text),
+                        image_path: None,
+                    });
+                }
+            }
+        }
+
+        // No text on clipboard — try saving a clipboard PNG screenshot (e.g. Cmd+Ctrl+Shift+4).
+        let dir = std::env::temp_dir().join("workbench-drops");
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let img_path = dir.join(format!("clipboard-{stamp}-{}.png", std::process::id()));
+        let path_str = img_path.display().to_string();
+        let script = format!(
+            "try\nset p to POSIX file \"{path_str}\"\nset d to the clipboard as «class PNGf»\nset f to open for access p with write permission\nset eof f to 0\nwrite d to f\nclose access f\nreturn \"ok\"\non error\nreturn \"none\"\nend try"
+        );
+        if let Ok(out) = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+        {
+            if out.status.success()
+                && String::from_utf8_lossy(&out.stdout).trim() == "ok"
+                && img_path.is_file()
+            {
+                return Ok(ClipboardPayload {
+                    text: None,
+                    image_path: Some(path_str),
+                });
+            }
+        }
+        return Ok(ClipboardPayload {
+            text: None,
+            image_path: None,
+        });
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for (bin, args) in [
+            ("wl-paste", &["-n"][..]),
+            ("xclip", &["-o", "-selection", "clipboard"][..]),
+            ("xsel", &["--clipboard", "--output"][..]),
+        ] {
+            if let Ok(out) = Command::new(bin).args(args).output() {
+                if out.status.success() && !out.stdout.is_empty() {
+                    return Ok(ClipboardPayload {
+                        text: Some(String::from_utf8_lossy(&out.stdout).into_owned()),
+                        image_path: None,
+                    });
+                }
+            }
+        }
+        return Ok(ClipboardPayload {
+            text: None,
+            image_path: None,
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-Command", "Get-Clipboard -Raw"])
+            .output()
+        {
+            if out.status.success() && !out.stdout.is_empty() {
+                return Ok(ClipboardPayload {
+                    text: Some(String::from_utf8_lossy(&out.stdout).into_owned()),
+                    image_path: None,
+                });
+            }
+        }
+        return Ok(ClipboardPayload {
+            text: None,
+            image_path: None,
+        });
+    }
+}
+
+fn trim_trailing_link_punct(raw: &str) -> &str {
+    let mut s = raw;
+    loop {
+        let Some(last) = s.chars().last() else {
+            break;
+        };
+        let strip = match last {
+            '.' | ',' | ';' | ':' => true,
+            ')' => s.matches(')').count() > s.matches('(').count(),
+            ']' => s.matches(']').count() > s.matches('[').count(),
+            '}' => s.matches('}').count() > s.matches('{').count(),
+            _ => false,
+        };
+        if strip {
+            s = &s[..s.len() - last.len_utf8()];
+        } else {
+            break;
+        }
+    }
+    s
+}
+
 /// Safely open an external URL (`http://`, `https://`, `mailto:`), `file://`
 /// hyperlink, or workspace-relative/local file path clicked inside a terminal pane.
 #[tauri::command]
 fn open_link(uri: String, cwd: Option<String>) -> Result<(), String> {
-    let trimmed = uri.trim();
+    let trimmed = uri
+        .trim()
+        .trim_matches(|c| matches!(c, '<' | '>' | '"' | '\'' | '`'));
     if trimmed.is_empty() {
         return Err("empty link".into());
     }
@@ -250,7 +482,14 @@ fn open_link(uri: String, cwd: Option<String>) -> Result<(), String> {
         || lower.starts_with("https://")
         || lower.starts_with("mailto:")
     {
-        return spawn_os_open(trimmed);
+        let clean_url = trim_trailing_link_punct(trimmed);
+        return spawn_os_open(clean_url);
+    }
+
+    // Convenience: bare `localhost:3000/...` or `127.0.0.1:8080/...`
+    if lower.starts_with("localhost:") || lower.starts_with("127.0.0.1:") {
+        let clean = trim_trailing_link_punct(trimmed);
+        return spawn_os_open(&format!("http://{clean}"));
     }
 
     // Resolve `file://...` URLs or local/relative file paths.
@@ -262,27 +501,44 @@ fn open_link(uri: String, cwd: Option<String>) -> Result<(), String> {
     } else if trimmed.contains("://") {
         return Err(format!("unsupported link scheme: {trimmed}"));
     } else {
-        strip_line_col_suffix(trimmed).to_string()
+        let clean = trim_trailing_link_punct(trimmed);
+        strip_line_col_suffix(clean).to_string()
     };
 
-    let candidate = if let Some(rest) = raw_path.strip_prefix("~/") {
-        dirs::home_dir()
-            .map(|h| h.join(rest))
-            .unwrap_or_else(|| PathBuf::from(&raw_path))
-    } else {
-        let p = PathBuf::from(&raw_path);
-        if p.is_absolute() {
-            p
-        } else if let Some(base) = cwd.as_deref().filter(|s| !s.is_empty()) {
-            PathBuf::from(base).join(p)
+    let resolve_candidate = |raw: &str| -> Option<PathBuf> {
+        let direct = if let Some(rest) = raw.strip_prefix("~/") {
+            dirs::home_dir()
+                .map(|h| h.join(rest))
+                .unwrap_or_else(|| PathBuf::from(raw))
         } else {
-            p
+            PathBuf::from(raw)
+        };
+        if direct.is_absolute() && direct.exists() {
+            return Some(direct);
         }
+        if let Some(base) = cwd.as_deref().filter(|s| !s.is_empty()) {
+            let mut cur = PathBuf::from(base);
+            for _ in 0..4 {
+                let joined = cur.join(raw);
+                if joined.exists() {
+                    return Some(joined);
+                }
+                if !cur.pop() {
+                    break;
+                }
+            }
+        }
+        None
     };
 
-    if !candidate.exists() {
-        return Err(format!("path does not exist: {}", candidate.display()));
-    }
+    let candidate = resolve_candidate(&raw_path)
+        .or_else(|| {
+            raw_path
+                .strip_prefix("a/")
+                .or_else(|| raw_path.strip_prefix("b/"))
+                .and_then(resolve_candidate)
+        })
+        .ok_or_else(|| format!("path does not exist: {raw_path}"))?;
 
     spawn_os_open(&candidate.to_string_lossy())
 }
@@ -359,8 +615,27 @@ pub fn run() {
                 .build(app)?;
             let inspector =
                 MenuItemBuilder::with_id("toggle_inspector", "Toggle TODO / Notepad").build(app)?;
+            let zoom_in = MenuItemBuilder::with_id("zoom_in", "Zoom In")
+                .accelerator("CmdOrCtrl+=")
+                .build(app)?;
+            let zoom_out = MenuItemBuilder::with_id("zoom_out", "Zoom Out")
+                .accelerator("CmdOrCtrl+-")
+                .build(app)?;
+            let zoom_reset = MenuItemBuilder::with_id("zoom_reset", "Actual Size")
+                .accelerator("CmdOrCtrl+0")
+                .build(app)?;
             let settings = MenuItemBuilder::with_id("settings", "Settings & Themes...")
                 .accelerator("CmdOrCtrl+,")
+                .build(app)?;
+
+            let copy_item = MenuItemBuilder::with_id("copy", "Copy")
+                .accelerator("CmdOrCtrl+C")
+                .build(app)?;
+            let paste_item = MenuItemBuilder::with_id("paste", "Paste")
+                .accelerator("CmdOrCtrl+V")
+                .build(app)?;
+            let select_all_item = MenuItemBuilder::with_id("select_all", "Select All")
+                .accelerator("CmdOrCtrl+A")
                 .build(app)?;
 
             let edit_menu = SubmenuBuilder::new(app, "Edit")
@@ -368,9 +643,9 @@ pub fn run() {
                 .item(&PredefinedMenuItem::redo(app, None)?)
                 .separator()
                 .item(&PredefinedMenuItem::cut(app, None)?)
-                .item(&PredefinedMenuItem::copy(app, None)?)
-                .item(&PredefinedMenuItem::paste(app, None)?)
-                .item(&PredefinedMenuItem::select_all(app, None)?)
+                .item(&copy_item)
+                .item(&paste_item)
+                .item(&select_all_item)
                 .build()?;
 
             let view_menu = SubmenuBuilder::new(app, "View")
@@ -382,6 +657,10 @@ pub fn run() {
                 .item(&sidebar)
                 .item(&split)
                 .item(&inspector)
+                .separator()
+                .item(&zoom_in)
+                .item(&zoom_out)
+                .item(&zoom_reset)
                 .separator()
                 .item(&settings)
                 .build()?;
@@ -413,7 +692,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ensure_daemon,
             save_temp_image,
-            open_link
+            open_link,
+            clipboard_write_text,
+            clipboard_read
         ])
         .run(tauri::generate_context!())
         .expect("error while running Workbench desktop application");

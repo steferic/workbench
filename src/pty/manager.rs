@@ -460,6 +460,19 @@ fn agent_args(
                 Resume::No => {}
             }
         }
+        "agy" => {
+            if dangerously_skip_permissions {
+                args.push("--dangerously-skip-permissions".into());
+            }
+            match resume {
+                Resume::Conversation(id) => {
+                    args.push("--resume".into());
+                    args.push(id.clone());
+                }
+                Resume::MostRecent => args.push("--continue".into()),
+                Resume::No => {}
+            }
+        }
         "gemini" => {
             if dangerously_skip_permissions {
                 args.push("--yolo".into());
@@ -516,14 +529,99 @@ fn agent_args(
     args
 }
 
+/// Environment variables injected by `npm run` / `cargo` / Tauri dev runners
+/// that must never leak into the Workbench daemon or spawned agent PTYs.
+///
+/// In particular, `npm run tauri dev` exports `npm_config_prefix=<repo>/workbench-desktop`,
+/// which silently redirects `npm install -g ...` inside agent panes (e.g. Codex's
+/// self-updater) into the desktop workspace instead of the user's global prefix.
+pub(crate) fn is_leaked_dev_env(key: &str) -> bool {
+    key.starts_with("npm_")
+        || matches!(
+            key,
+            "INIT_CWD"
+                | "NODE"
+                | "OUT_DIR"
+                | "CARGO_MANIFEST_DIR"
+                | "CARGO_MANIFEST_PATH"
+        )
+        || key.starts_with("CARGO_PKG_")
+        || key.starts_with("TAURI_")
+}
+
+/// Remove `node_modules/.bin` and npm run-script helper entries that `npm run`
+/// prepends to `PATH`.
+pub(crate) fn strip_npm_path_entries(path_os: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    let cleaned: Vec<std::path::PathBuf> = std::env::split_paths(path_os)
+        .filter(|dir| {
+            let s = dir.to_string_lossy();
+            !s.ends_with("/node_modules/.bin")
+                && !s.ends_with("\\node_modules\\.bin")
+                && !s.contains("@npmcli/run-script/lib/node-gyp-bin")
+        })
+        .collect();
+    std::env::join_paths(cleaned).ok()
+}
+
+/// Strip leaked `npm` / `cargo` / Tauri dev environment variables from a
+/// `std::process::Command` (used when spawning the detached daemon).
+pub fn sanitize_std_command_env(cmd: &mut std::process::Command) {
+    let had_npm_lifecycle = std::env::var_os("npm_lifecycle_event").is_some();
+    for (key, _) in std::env::vars_os() {
+        if let Some(name) = key.to_str() {
+            if is_leaked_dev_env(name) {
+                cmd.env_remove(&key);
+            }
+        }
+    }
+    if had_npm_lifecycle {
+        if let Some(path_os) = std::env::var_os("PATH") {
+            if let Some(cleaned) = strip_npm_path_entries(&path_os) {
+                cmd.env("PATH", cleaned);
+            }
+        }
+    }
+}
+
+fn sanitize_pty_command_env(cmd: &mut CommandBuilder) {
+    let had_npm_lifecycle = std::env::var_os("npm_lifecycle_event").is_some();
+    for (key, _) in std::env::vars_os() {
+        if let Some(name) = key.to_str() {
+            if is_leaked_dev_env(name) {
+                cmd.env_remove(&key);
+            }
+        }
+    }
+    if had_npm_lifecycle {
+        if let Some(path_os) = std::env::var_os("PATH") {
+            if let Some(cleaned) = strip_npm_path_entries(&path_os) {
+                cmd.env("PATH", cleaned);
+            }
+        }
+    }
+}
+
 pub struct PtyManager {
     pty_system: Box<dyn PtySystem>,
+    /// When true (headless daemon serving graphical `xterm.js` clients), treat
+    /// every agent (`claude`, `codex`, `gemini`, shells) uniformly as a native
+    /// `xterm-256color` terminal without legacy Ratatui TUI workarounds (no
+    /// `?1049h` alternate-screen stripping and no `TERM=vt100` downgrade).
+    native_terminal: bool,
 }
 
 impl PtyManager {
     pub fn new() -> Self {
         Self {
             pty_system: native_pty_system(),
+            native_terminal: false,
+        }
+    }
+
+    pub fn new_native() -> Self {
+        Self {
+            pty_system: native_pty_system(),
+            native_terminal: true,
         }
     }
 
@@ -614,12 +712,15 @@ impl PtyManager {
             cmd.arg(arg);
         }
 
-        // Set TERM for proper terminal emulation
-        // Use simpler vt100 for Codex to reduce cursor positioning complexity
-        if agent_type.is_codex_like() {
+        // Set TERM for proper terminal emulation.
+        // Graphical desktop clients (`native_terminal`) support full xterm-256color
+        // for every agent uniformly; only the legacy Ratatui TUI downgrades Codex
+        // to `vt100`.
+        if !self.native_terminal && agent_type.is_codex_like() {
             cmd.env("TERM", "vt100");
         } else {
             cmd.env("TERM", "xterm-256color");
+            cmd.env("COLORTERM", "truecolor");
         }
         // Do not leak the host terminal's identity/shell-integration vars (e.g.
         // Ghostty's TERM_PROGRAM/TERMINFO/GHOSTTY_*) into Workbench's own PTYs.
@@ -629,6 +730,9 @@ impl PtyManager {
         cmd.env_remove("GHOSTTY_RESOURCES_DIR");
         cmd.env_remove("GHOSTTY_BIN_DIR");
         cmd.env_remove("GHOSTTY_SHELL_FEATURES");
+        // Do not leak npm/cargo/tauri dev runner vars (e.g. `npm_config_prefix`)
+        // into spawned agents or shells.
+        sanitize_pty_command_env(&mut cmd);
 
         // Self-identity for agent-to-agent comms: the `workbench` CLI reads
         // these to know which session is calling and which workspace's
@@ -718,7 +822,13 @@ impl PtyManager {
         // Spawn async task to read PTY output
         let pty_tx = pty_tx.clone();
         let sid = session_id;
-        let strip_alt_screen = agent_type.is_redraw_style() || !use_alternate_screen;
+        // In native desktop mode (`xterm.js`), preserve `?1049h` alternate screen
+        // for all agents so Claude, Codex, and Gemini scroll identically to Ghostty/iTerm2.
+        let strip_alt_screen = if self.native_terminal {
+            false
+        } else {
+            agent_type.is_redraw_style() || !use_alternate_screen
+        };
         let output = Arc::new(Mutex::new(
             TerminalOutput::new(rows, cols, strip_alt_screen)
                 .with_reflow(!agent_type.is_redraw_style(), scrollback_rows),
@@ -1039,6 +1149,75 @@ mod tests {
                 ),
                 vec!["resume", "conv"]
             );
+        }
+
+        /// `agy` supports `--dangerously-skip-permissions`, `--continue`, and `--resume <id>`.
+        #[test]
+        fn agy_resumes_by_id_or_continue_and_passes_skip_permissions() {
+            let id = Uuid::new_v4();
+            let agy = AgentType::Custom {
+                command: "agy".into(),
+                display_name: "Gemini".into(),
+                badge: "G".into(),
+                api_key_cmd: None,
+            };
+            assert!(agent_args(&agy, id, &Resume::No, false, true, None).is_empty());
+            assert_eq!(
+                agent_args(&agy, id, &Resume::No, true, true, None),
+                vec!["--dangerously-skip-permissions"]
+            );
+            assert_eq!(
+                agent_args(&agy, id, &Resume::MostRecent, true, true, None),
+                vec!["--dangerously-skip-permissions", "--continue"]
+            );
+            assert_eq!(
+                agent_args(
+                    &agy,
+                    id,
+                    &Resume::Conversation("4785017c-508b-41f2-97e7-61b90cb8d1b8".into()),
+                    true,
+                    true,
+                    None,
+                ),
+                vec![
+                    "--dangerously-skip-permissions",
+                    "--resume",
+                    "4785017c-508b-41f2-97e7-61b90cb8d1b8"
+                ]
+            );
+        }
+
+        #[test]
+        fn leaked_dev_env_filter_strips_npm_cargo_and_tauri_vars() {
+            use super::super::is_leaked_dev_env;
+            assert!(is_leaked_dev_env("npm_config_prefix"));
+            assert!(is_leaked_dev_env("npm_config_global_prefix"));
+            assert!(is_leaked_dev_env("npm_lifecycle_event"));
+            assert!(is_leaked_dev_env("INIT_CWD"));
+            assert!(is_leaked_dev_env("CARGO_MANIFEST_DIR"));
+            assert!(is_leaked_dev_env("CARGO_PKG_NAME"));
+            assert!(is_leaked_dev_env("TAURI_ENV_DEBUG"));
+            assert!(!is_leaked_dev_env("PATH"));
+            assert!(!is_leaked_dev_env("HOME"));
+            assert!(!is_leaked_dev_env("NPM_TOKEN"));
+            assert!(!is_leaked_dev_env("NODE_OPTIONS"));
+        }
+
+        #[test]
+        fn strip_npm_path_entries_keeps_user_bins_and_drops_npm_runner_paths() {
+            use super::super::strip_npm_path_entries;
+            let raw = std::env::join_paths([
+                "/repo/workbench-desktop/node_modules/.bin",
+                "/opt/homebrew/lib/node_modules/npm/node_modules/@npmcli/run-script/lib/node-gyp-bin",
+                "/opt/homebrew/bin",
+                "/usr/bin",
+            ])
+            .unwrap();
+            let cleaned = strip_npm_path_entries(&raw).unwrap();
+            let parts: Vec<String> = std::env::split_paths(&cleaned)
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(parts, vec!["/opt/homebrew/bin", "/usr/bin"]);
         }
 
         /// `--permission-mode` is an enum on grok's side: an invalid value is

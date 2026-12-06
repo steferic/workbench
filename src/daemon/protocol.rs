@@ -140,6 +140,7 @@ pub fn theme_dto(mode: ThemeMode) -> ThemePaletteDto {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiffStatDto {
+    pub files_changed: usize,
     pub insertions: usize,
     pub deletions: usize,
 }
@@ -521,6 +522,7 @@ pub fn build_snapshot(state: &AppState) -> DesktopSnapshot {
         sessions_map.insert(ws.id, ws_sessions);
 
         let diff_stat = state.system.diff_stats.get(&ws.path).map(|d| DiffStatDto {
+            files_changed: d.files_changed,
             insertions: d.insertions,
             deletions: d.deletions,
         });

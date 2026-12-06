@@ -11,6 +11,7 @@
     "core:window:allow-set-theme",
     "core:window:allow-set-background-color",
     "core:window:allow-start-dragging",
+    "core:webview:allow-set-webview-zoom",
     "dialog:default",
     "notification:default",
     "opener:default"
