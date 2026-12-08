@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw,
   FileCode2,
-  MessageSquarePlus,
   Send,
   ListPlus,
   Trash2,
@@ -13,16 +12,29 @@ import {
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
+  Columns2,
+  Rows2,
+  WrapText,
 } from "lucide-react";
 import type {
   DiffFileDto,
-  DiffLineDto,
   SessionDiffDto,
   SessionDto,
   StagedReviewComment,
 } from "../types";
 import { daemon } from "../lib/daemon";
 import { WorkingSpinner } from "./Icons";
+import type { CommentRange, DiffStyle } from "./ReviewFileDiff";
+
+// The renderer and its highlighter are large; load them when a diff is shown,
+// not at app start.
+const ReviewFileDiff = lazy(() =>
+  import("./ReviewFileDiff").then((m) => ({ default: m.ReviewFileDiff })),
+);
+import { rangeSnippet } from "../lib/diffPatch";
+
+const DIFF_STYLE_KEY = "wb.diff.style";
+const DIFF_WRAP_KEY = "wb.diff.wrap";
 
 interface DiffReviewViewProps {
   session: SessionDto;
@@ -48,10 +60,16 @@ export function DiffReviewView({ session }: DiffReviewViewProps) {
   // Inline comment composer state
   const [commentAnchor, setCommentAnchor] = useState<{
     path: string;
-    lineStart: number;
-    lineEnd?: number;
+    range: CommentRange;
     snippet: string;
   } | null>(null);
+
+  const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
+    localStorage.getItem(DIFF_STYLE_KEY) === "split" ? "split" : "unified",
+  );
+  const [wrap, setWrap] = useState(() => localStorage.getItem(DIFF_WRAP_KEY) === "1");
+  useEffect(() => localStorage.setItem(DIFF_STYLE_KEY, diffStyle), [diffStyle]);
+  useEffect(() => localStorage.setItem(DIFF_WRAP_KEY, wrap ? "1" : "0"), [wrap]);
   const [commentDraft, setCommentDraft] = useState("");
   const [staged, setStaged] = useState<StagedReviewComment[]>([]);
   const [sentNotice, setSentNotice] = useState<string | null>(null);
@@ -181,40 +199,40 @@ export function DiffReviewView({ session }: DiffReviewViewProps) {
     [loadSingleFile, mode],
   );
 
-  const openInlineComposer = (file: DiffFileDto, line: DiffLineDto, extendRange: boolean) => {
-    const ln = line.new_line ?? line.old_line;
-    if (!ln) return;
-    if (extendRange && commentAnchor && commentAnchor.path === file.path) {
-      const start = Math.min(commentAnchor.lineStart, ln);
-      const end = Math.max(commentAnchor.lineStart, ln);
+  const openComposer = useCallback(
+    (file: DiffFileDto, range: CommentRange) => {
       setCommentAnchor({
         path: file.path,
-        lineStart: start,
-        lineEnd: end > start ? end : undefined,
-        snippet: commentAnchor.snippet + "\n" + line.text,
-      });
-    } else {
-      setCommentAnchor({
-        path: file.path,
-        lineStart: ln,
-        snippet: line.text,
+        range,
+        snippet: rangeSnippet(file, range.start, range.side, range.end, range.endSide),
       });
       setCommentDraft("");
-    }
+    },
+    [],
+  );
+
+  const anchorLabel = (a: { path: string; range: CommentRange }) => {
+    const lo = Math.min(a.range.start, a.range.end);
+    const hi = Math.max(a.range.start, a.range.end);
+    return `${a.path}:${lo}${hi > lo ? `-${hi}` : ""}`;
   };
 
   const addStagedComment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentAnchor || !commentDraft.trim()) return;
+    const { range } = commentAnchor;
+    const lo = Math.min(range.start, range.end);
+    const hi = Math.max(range.start, range.end);
     setStaged((prev) => [
       ...prev,
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         path: commentAnchor.path,
-        line_start: commentAnchor.lineStart,
-        line_end: commentAnchor.lineEnd,
+        line_start: lo,
+        line_end: hi > lo ? hi : undefined,
         snippet: commentAnchor.snippet,
         comment: commentDraft.trim(),
+        side: range.endSide,
       },
     ]);
     setCommentAnchor(null);
@@ -443,7 +461,7 @@ export function DiffReviewView({ session }: DiffReviewViewProps) {
             No changes in {mode === "branch" ? `branch vs ${diff?.base_branch ?? "main"}` : "working tree"}.
           </div>
           <div className="text-[11px]" style={{ color: "var(--wb-fg-faint)" }}>
-            Tip: Click any line in a diff (or Shift-click a range) to attach an inline review comment straight to{" "}
+            Tip: Click + beside any diff line (or on selected lines) to attach an inline review comment straight to{" "}
             {session.label}.
           </div>
         </div>
@@ -587,6 +605,46 @@ export function DiffReviewView({ session }: DiffReviewViewProps) {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    <div
+                      className="inline-flex rounded border overflow-hidden mr-1"
+                      style={{ borderColor: "var(--wb-border)" }}
+                    >
+                      {(
+                        [
+                          ["unified", Rows2, "Unified diff"],
+                          ["split", Columns2, "Side-by-side diff"],
+                        ] as const
+                      ).map(([style, Icon, title], i) => (
+                        <button
+                          key={style}
+                          type="button"
+                          onClick={() => setDiffStyle(style)}
+                          className={`p-1 ${i > 0 ? "border-l" : ""}`}
+                          style={{
+                            borderColor: "var(--wb-border)",
+                            backgroundColor:
+                              diffStyle === style ? "var(--wb-selection)" : "transparent",
+                            color: diffStyle === style ? "var(--wb-fg)" : "var(--wb-fg-dim)",
+                          }}
+                          title={title}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setWrap((w) => !w)}
+                      className="p-1 rounded border mr-1"
+                      style={{
+                        borderColor: "var(--wb-border)",
+                        backgroundColor: wrap ? "var(--wb-selection)" : "transparent",
+                        color: wrap ? "var(--wb-fg)" : "var(--wb-fg-dim)",
+                      }}
+                      title="Wrap long lines"
+                    >
+                      <WrapText className="w-3.5 h-3.5" />
+                    </button>
                     <span className="text-[10.5px] font-mono mr-1" style={{ color: "var(--wb-fg-faint)" }}>
                       {currentIdx >= 0 ? `${currentIdx + 1}/${filteredFiles.length}` : ""}
                     </span>
@@ -677,153 +735,103 @@ export function DiffReviewView({ session }: DiffReviewViewProps) {
                           borderColor: "var(--wb-border)",
                         }}
                       >
-                        Click any line (or Shift-click a range) to attach an inline review comment for{" "}
-                        {session.label}.
+                        Hover a line and click + to comment, or select line numbers (Shift-click or drag) and
+                        click + to comment on the range. Comments go to {session.label}.
                       </div>
 
-                      {displayFile.hunks.map((hunk, hi) => (
-                        <div key={hi}>
+                      <Suspense
+                        fallback={
                           <div
-                            className="px-3 py-0.5 text-[10px] border-y"
-                            style={{
-                              backgroundColor: "var(--wb-surface-2)",
-                              borderColor: "var(--wb-border)",
-                              color: "var(--wb-info)",
-                            }}
+                            className="p-8 flex items-center justify-center gap-2 font-sans text-xs"
+                            style={{ color: "var(--wb-fg-dim)" }}
                           >
-                            {hunk.header}
+                            <WorkingSpinner size={13} title="Loading diff viewer..." />
                           </div>
-                          {hunk.lines.map((line, li) => {
-                            const ln = line.new_line ?? line.old_line;
-                            const isAnchored =
-                              commentAnchor &&
-                              commentAnchor.path === displayFile.path &&
-                              ln != null &&
-                              ln === (commentAnchor.lineEnd ?? commentAnchor.lineStart);
-                            const bg =
-                              line.kind === "add"
-                                ? "color-mix(in srgb, var(--wb-success) 13%, transparent)"
-                                : line.kind === "del"
-                                  ? "color-mix(in srgb, var(--wb-error) 13%, transparent)"
-                                  : "transparent";
-                            const gutterColor =
-                              line.kind === "add"
-                                ? "var(--wb-success)"
-                                : line.kind === "del"
-                                  ? "var(--wb-error)"
-                                  : "var(--wb-fg-faint)";
-
-                            return (
-                              <div key={li}>
-                                <div
-                                  onClick={(e) => openInlineComposer(displayFile, line, e.shiftKey)}
-                                  className="group flex hover:brightness-110 cursor-pointer selectable"
-                                  style={{ backgroundColor: bg }}
-                                >
+                        }
+                      >
+                        <ReviewFileDiff
+                          file={displayFile}
+                          diffStyle={diffStyle}
+                          wrap={wrap}
+                          staged={staged.filter((c) => c.path === displayFile.path)}
+                          composer={
+                            commentAnchor?.path === displayFile.path ? commentAnchor.range : null
+                          }
+                          onComment={(range) => openComposer(displayFile, range)}
+                          renderComposer={() =>
+                            commentAnchor && (
+                              <form
+                                onSubmit={addStagedComment}
+                                className="mx-2 my-1.5 p-2.5 rounded border space-y-2 font-sans"
+                                style={{
+                                  backgroundColor: "var(--wb-surface)",
+                                  borderColor: "var(--wb-accent)",
+                                }}
+                              >
+                                <div className="flex items-center justify-between text-[11px]">
                                   <span
-                                    className="w-10 text-right pr-2 select-none shrink-0 opacity-55"
-                                    style={{ color: "var(--wb-fg-faint)" }}
-                                  >
-                                    {line.old_line ?? ""}
-                                  </span>
-                                  <span
-                                    className="w-10 text-right pr-2 select-none shrink-0 opacity-75"
-                                    style={{ color: "var(--wb-fg-faint)" }}
-                                  >
-                                    {line.new_line ?? ""}
-                                  </span>
-                                  <span
-                                    className="w-5 text-center select-none shrink-0 font-bold"
-                                    style={{ color: gutterColor }}
-                                  >
-                                    {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
-                                  </span>
-                                  <span className="flex-1 whitespace-pre pr-6">{line.text}</span>
-                                  <span
-                                    className="opacity-0 group-hover:opacity-100 pr-2 select-none shrink-0"
+                                    className="font-mono font-semibold"
                                     style={{ color: "var(--wb-accent)" }}
-                                    title="Add inline review comment"
                                   >
-                                    <MessageSquarePlus className="w-3.5 h-3.5 inline" />
+                                    Comment on {anchorLabel(commentAnchor)}
                                   </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setCommentAnchor(null)}
+                                    style={{ color: "var(--wb-fg-dim)" }}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
                                 </div>
-
-                                {isAnchored && commentAnchor && (
-                                  <form
-                                    onSubmit={addStagedComment}
-                                    className="p-2.5 border-y space-y-2 font-sans"
+                                <textarea
+                                  value={commentDraft}
+                                  onChange={(e) => setCommentDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                                      addStagedComment(e);
+                                    } else if (e.key === "Escape") {
+                                      setCommentAnchor(null);
+                                    }
+                                  }}
+                                  rows={2}
+                                  placeholder="Describe what should change here... (⌘/Ctrl+Enter to stage)"
+                                  className="w-full rounded border px-2.5 py-1.5 text-xs outline-none resize-none"
+                                  style={{
+                                    backgroundColor: "var(--wb-bg)",
+                                    borderColor: "var(--wb-border)",
+                                    color: "var(--wb-fg)",
+                                  }}
+                                  autoFocus
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setCommentAnchor(null)}
+                                    className="px-2.5 py-1 rounded border text-[11px]"
                                     style={{
-                                      backgroundColor: "var(--wb-surface)",
-                                      borderColor: "var(--wb-accent)",
+                                      borderColor: "var(--wb-border)",
+                                      color: "var(--wb-fg-dim)",
                                     }}
                                   >
-                                    <div className="flex items-center justify-between text-[11px]">
-                                      <span
-                                        className="font-mono font-semibold"
-                                        style={{ color: "var(--wb-accent)" }}
-                                      >
-                                        Comment on {commentAnchor.path}:{commentAnchor.lineStart}
-                                        {commentAnchor.lineEnd ? `-${commentAnchor.lineEnd}` : ""}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => setCommentAnchor(null)}
-                                        style={{ color: "var(--wb-fg-dim)" }}
-                                      >
-                                        <X className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                    <textarea
-                                      value={commentDraft}
-                                      onChange={(e) => setCommentDraft(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                                          addStagedComment(e);
-                                        } else if (e.key === "Escape") {
-                                          setCommentAnchor(null);
-                                        }
-                                      }}
-                                      rows={2}
-                                      placeholder="Describe what should change here... (⌘/Ctrl+Enter to stage)"
-                                      className="w-full rounded border px-2.5 py-1.5 text-xs outline-none resize-none"
-                                      style={{
-                                        backgroundColor: "var(--wb-bg)",
-                                        borderColor: "var(--wb-border)",
-                                        color: "var(--wb-fg)",
-                                      }}
-                                      autoFocus
-                                    />
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => setCommentAnchor(null)}
-                                        className="px-2.5 py-1 rounded border text-[11px]"
-                                        style={{
-                                          borderColor: "var(--wb-border)",
-                                          color: "var(--wb-fg-dim)",
-                                        }}
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="submit"
-                                        disabled={!commentDraft.trim()}
-                                        className="px-2.5 py-1 rounded text-[11px] font-semibold disabled:opacity-40"
-                                        style={{
-                                          backgroundColor: "var(--wb-accent)",
-                                          color: "var(--wb-on-accent)",
-                                        }}
-                                      >
-                                        Stage Comment
-                                      </button>
-                                    </div>
-                                  </form>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ))}
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={!commentDraft.trim()}
+                                    className="px-2.5 py-1 rounded text-[11px] font-semibold disabled:opacity-40"
+                                    style={{
+                                      backgroundColor: "var(--wb-accent)",
+                                      color: "var(--wb-on-accent)",
+                                    }}
+                                  >
+                                    Stage Comment
+                                  </button>
+                                </div>
+                              </form>
+                            )
+                          }
+                        />
+                      </Suspense>
 
                       {displayFile.truncated && (
                         <div

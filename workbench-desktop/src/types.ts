@@ -326,4 +326,6 @@ export interface StagedReviewComment {
   line_end?: number;
   snippet?: string;
   comment: string;
+  /** Which side of the diff the lines are on; additions when absent. */
+  side?: "additions" | "deletions";
 }

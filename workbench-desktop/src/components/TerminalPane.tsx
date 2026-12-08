@@ -9,11 +9,9 @@ import {
   ChevronUp,
   ChevronDown,
   RotateCcw,
-  Square,
   Pin,
   PinOff,
   GitBranch,
-  Copy,
   Check,
   Terminal as TerminalIcon,
   MessageSquareText,
@@ -1087,23 +1085,6 @@ export function TerminalPane({
             <button
               type="button"
               onClick={() => {
-                const sel = termRef.current?.getSelection();
-                if (sel) {
-                  void nativeCopyText(sel).then((ok) => {
-                    if (ok) flashCopied();
-                  });
-                }
-              }}
-              className="wb-hover p-1 rounded"
-              style={{ color: "var(--wb-fg-dim)" }}
-              title={`Copy selection (${isMac ? "⌘C" : "Ctrl+Shift+C"})`}
-            >
-              <Copy className="w-3 h-3" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
                 setViewMode("terminal");
                 setSearchOpen((v) => !v);
                 window.setTimeout(() => searchInputRef.current?.focus(), 0);
@@ -1153,17 +1134,7 @@ export function TerminalPane({
               </button>
             )}
 
-            {session.status === "running" ? (
-              <button
-                type="button"
-                onClick={() => void daemon.cmd("session.stop", { session_id: session.id })}
-                className="wb-hover p-1 rounded"
-                style={{ color: "var(--wb-fg-dim)" }}
-                title="Interrupt (Ctrl+C)"
-              >
-                <Square className="w-3 h-3" />
-              </button>
-            ) : (
+            {session.status !== "running" && (
               <button
                 type="button"
                 onClick={() => void daemon.cmd("session.restart", { session_id: session.id })}

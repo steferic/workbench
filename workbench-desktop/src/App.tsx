@@ -168,6 +168,12 @@ export function App() {
   layoutsByWsRef.current = layoutsByWs;
   const pendingActivateRef = useRef<{ sessionId: string; until: number } | null>(null);
   const splitTargetSessionsRef = useRef<Set<string>>(new Set());
+  // Sessions just put into a pane, by expiry time. The daemon answers a create
+  // at once but sends the session list on a later tick; until then the layout
+  // must not prune these panes as belonging to unknown sessions.
+  const pendingPaneSessionsRef = useRef<Map<string, number>>(new Map());
+  // Splits waiting on the daemon to create their terminal.
+  const splitsInFlightRef = useRef(0);
   const prevActiveSessionRef = useRef<string | null>(null);
   const prevPinnedByWsRef = useRef<Map<string, Set<string>>>(new Map());
 
@@ -228,6 +234,7 @@ export function App() {
             ? "vertical"
             : "horizontal";
         splitTargetSessionsRef.current.add(sid);
+        pendingPaneSessionsRef.current.set(sid, Date.now() + 5000);
         if (wsId) {
           setDeskOpen(false);
           setCanvasUrl(null);
@@ -397,6 +404,11 @@ export function App() {
   const currentLayout = useMemo<LayoutNode | null>(() => {
     if (!selectedWs || wsSessions.length === 0) return null;
     const validIds = new Set(wsSessions.map((s) => s.id));
+    const now = Date.now();
+    for (const [id, until] of pendingPaneSessionsRef.current) {
+      if (validIds.has(id) || until < now) pendingPaneSessionsRef.current.delete(id);
+      else validIds.add(id);
+    }
     const saved = layoutsByWs[selectedWs.id];
     if (saved) {
       return reconcileLayout(saved, validIds, fallbackSessionId);
@@ -509,6 +521,13 @@ export function App() {
     if (splitTargetSessionsRef.current.has(nextActiveId)) {
       splitTargetSessionsRef.current.delete(nextActiveId);
       return;
+    }
+    // A split's new terminal can show up as active before the create call
+    // returns; leave it for the split to place instead of swapping it into
+    // the focused pane.
+    if (splitsInFlightRef.current > 0) {
+      const existing = layoutsByWsRef.current[selectedWs.id] ?? currentLayoutRef.current;
+      if (!existing || !findPaneBySession(existing, nextActiveId)) return;
     }
 
     const { tree, paneId } = pickTargetPaneForSession(
@@ -638,6 +657,7 @@ export function App() {
       setDeskOpen(false);
       setCanvasUrl(null);
       setPreviewOpen(false);
+      splitsInFlightRef.current += 1;
       try {
         const res = await daemon.cmd<{ session_id?: string | null }>(
           "session.create_terminal",
@@ -645,7 +665,11 @@ export function App() {
         );
         const newSessionId = res?.session_id;
         if (!newSessionId) return;
-        splitTargetSessionsRef.current.add(newSessionId);
+        pendingPaneSessionsRef.current.set(newSessionId, Date.now() + 5000);
+        // If its activation already arrived, it was handled (left for us).
+        if (prevActiveSessionRef.current !== newSessionId) {
+          splitTargetSessionsRef.current.add(newSessionId);
+        }
         setLayoutsByWs((prev) => {
           const existing = prev[selectedWs.id] ?? currentLayout;
           if (!existing) {
@@ -662,8 +686,10 @@ export function App() {
           setFocusedPaneId(newPaneId);
           return { ...prev, [selectedWs.id]: tree };
         });
-      } catch {
-        // ignore split creation failure
+      } catch (err) {
+        console.error("split pane: failed to create terminal", err);
+      } finally {
+        splitsInFlightRef.current -= 1;
       }
     },
     [selectedWs, currentLayout],
