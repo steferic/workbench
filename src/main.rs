@@ -29,6 +29,7 @@ mod resume;
 mod scrollback;
 mod theme;
 mod tui;
+mod usage;
 mod words;
 
 use anyhow::Result;
@@ -239,6 +240,15 @@ enum Commands {
         #[arg(long, default_value_t = 40)]
         top: usize,
         /// Print one JSON object instead of a table
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show how much of your Claude, Codex and Antigravity subscriptions is left
+    Usage {
+        /// Ask the providers again even if the last reading is under a minute old
+        #[arg(long)]
+        refresh: bool,
+        /// Print one JSON array instead of a table
         #[arg(long)]
         json: bool,
     },
@@ -615,6 +625,7 @@ fn main() -> Result<()> {
             top,
             json,
         )?,
+        Some(Commands::Usage { refresh, json }) => cli::cmd_usage(refresh, json)?,
         Some(Commands::PruneSessions { days, yes }) => cli::cmd_prune_sessions(days, yes)?,
         Some(Commands::Mem { json }) => cli::cmd_mem(json)?,
         Some(Commands::Kill { target, project }) => cli::cmd_kill(target, project)?,

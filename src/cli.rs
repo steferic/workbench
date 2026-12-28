@@ -958,6 +958,20 @@ pub fn cmd_words(
     Ok(())
 }
 
+/// `workbench usage`: what is left of each agent subscription.
+pub fn cmd_usage(refresh: bool, json_out: bool) -> Result<()> {
+    let reports = crate::usage::read_all(refresh);
+    if json_out {
+        println!("{}", serde_json::to_string(&reports)?);
+    } else {
+        print!("{}", crate::usage::render(&reports, chrono::Utc::now()));
+    }
+    if reports.iter().all(|r| r.limits.is_empty()) {
+        bail!("no provider gave a usage reading");
+    }
+    Ok(())
+}
+
 /// `workbench prune-sessions`: count what is new, then delete the
 /// transcripts that are old, counted and not resumed by any agent.
 pub fn cmd_prune_sessions(days: u64, yes: bool) -> Result<()> {

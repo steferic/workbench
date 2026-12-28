@@ -165,6 +165,8 @@ workbench add /path/to/project            # register a workspace
 workbench list                            # list workspaces
 workbench prompts                         # analyze submitted prompts
 workbench prompts --json                  # export recent prompts with metadata
+workbench usage                           # what is left of your Claude, Codex and Antigravity limits, and when each resets
+workbench usage --json                    # the same for scripts and agents; --refresh skips the one-minute cache
 ```
 
 ## Desktop app (Tauri v2)

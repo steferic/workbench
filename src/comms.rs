@@ -461,6 +461,7 @@ The `workbench` CLI lets you discover and communicate with peers:
 - `workbench helper start <claude|codex> "task"` — start a separate reviewer or test agent for the current task. Collect its result with `workbench helper wait <run-id>` or check it with `workbench helper status <run-id>`.
 - `workbench alias <name>` — set your own alias
 - `workbench wait <id|alias>` — block until a peer stops working (add `--json` for a parseable line, `--state idle` to insist it is not merely blocked)
+- `workbench usage` — how much of the user's Claude, Codex and Antigravity (Gemini) subscription limits is left and when each resets (`--json` for a parseable array). It makes no model call, so checking is free. Figures are true as of each entry's `read_at`, which is old when a provider could not be reached
 
 Address peers by id or alias. A provider name like `codex` also works when
 only one such agent runs in this project — and you are never a match for
