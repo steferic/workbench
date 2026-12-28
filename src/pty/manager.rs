@@ -625,6 +625,19 @@ impl PtyManager {
         }
     }
 
+    /// The `TERM_PROGRAM` an agent is told.
+    ///
+    /// Codex opens files from its sidebar only in terminals it knows by name;
+    /// anywhere else the open and Finder actions are missing and a click does
+    /// nothing. The desktop pane is xterm.js, which it knows as VS Code.
+    fn terminal_name(&self, agent_type: &AgentType) -> &'static str {
+        if self.native_terminal && agent_type.is_codex_like() {
+            "vscode"
+        } else {
+            "workbench"
+        }
+    }
+
     pub fn spawn_session(&self, config: SessionSpawnConfig) -> Result<PtyHandle> {
         let SessionSpawnConfig {
             session_id,
@@ -724,7 +737,7 @@ impl PtyManager {
         }
         // Do not leak the host terminal's identity/shell-integration vars (e.g.
         // Ghostty's TERM_PROGRAM/TERMINFO/GHOSTTY_*) into Workbench's own PTYs.
-        cmd.env("TERM_PROGRAM", "workbench");
+        cmd.env("TERM_PROGRAM", self.terminal_name(&agent_type));
         cmd.env_remove("TERM_PROGRAM_VERSION");
         cmd.env_remove("TERMINFO");
         cmd.env_remove("GHOSTTY_RESOURCES_DIR");
@@ -914,6 +927,14 @@ impl Default for PtyManager {
 mod tests {
     use super::*;
     use portable_pty::{Child, ChildKiller, ExitStatus};
+
+    #[test]
+    fn only_codex_in_the_desktop_app_is_told_a_terminal_it_knows() {
+        let (tui, desktop) = (PtyManager::new(), PtyManager::new_native());
+        assert_eq!(desktop.terminal_name(&AgentType::Codex), "vscode");
+        assert_eq!(desktop.terminal_name(&AgentType::Claude), "workbench");
+        assert_eq!(tui.terminal_name(&AgentType::Codex), "workbench");
+    }
 
     mod resume_args {
         use super::super::{agent_args, Resume};

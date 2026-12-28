@@ -297,6 +297,11 @@ impl Screen {
         crate::term::HideCursor::new(self.hide_cursor()).write_buf(contents);
         let prev_attrs = self.grid().write_contents_formatted(contents);
         self.attrs.write_escape_code_diff(contents, &prev_attrs);
+        // A link still open here also covers what is printed next.
+        if self.hyperlink.is_some() {
+            crate::term::Hyperlink::new(self.hyperlink.as_deref())
+                .write_buf(contents);
+        }
     }
 
     /// Returns the formatted visible contents of the terminal by row,

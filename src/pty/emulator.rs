@@ -63,6 +63,37 @@ impl Vt100Emulator {
     }
 }
 
+/// The top visible row as text with its hyperlinks, or `None` if it has none.
+/// A labelled link shows no address, so without this it cannot be opened.
+fn top_row_with_links(screen: &vt100::Screen, cols: u16) -> Option<String> {
+    let cells = || (0..cols).filter_map(|col| screen.cell(0, col));
+    cells().find(|cell| cell.hyperlink().is_some())?;
+    let mut out = String::new();
+    let mut link = None;
+    let mut blanks = 0;
+    for cell in cells().filter(|cell| !cell.is_wide_continuation()) {
+        if !cell.has_contents() {
+            blanks += 1;
+            continue;
+        }
+        if link.is_some() && link != cell.hyperlink() {
+            out.push_str("\x1b]8;;\x1b\\");
+        }
+        out.extend(std::iter::repeat_n(' ', std::mem::take(&mut blanks)));
+        if link != cell.hyperlink() {
+            link = cell.hyperlink();
+            if let Some(uri) = link {
+                out.push_str(&format!("\x1b]8;;{uri}\x1b\\"));
+            }
+        }
+        out.push_str(&cell.contents());
+    }
+    if link.is_some() {
+        out.push_str("\x1b]8;;\x1b\\");
+    }
+    Some(out)
+}
+
 impl TerminalEmulator for Vt100Emulator {
     fn process(&mut self, bytes: &[u8]) {
         self.parser.process(bytes);
@@ -109,8 +140,11 @@ impl TerminalEmulator for Vt100Emulator {
                 let mut lines: Vec<String> = Vec::with_capacity(limit);
                 for offset in (1..=limit).rev() {
                     self.parser.set_scrollback(offset);
-                    let row_text = self.parser.screen().rows(0, cols).next().unwrap_or_default();
-                    lines.push(row_text);
+                    let screen = self.parser.screen();
+                    lines.push(
+                        top_row_with_links(screen, cols)
+                            .unwrap_or_else(|| screen.rows(0, cols).next().unwrap_or_default()),
+                    );
                 }
                 self.parser.set_scrollback(0);
                 for line in lines {
@@ -226,6 +260,68 @@ mod tests {
         client.process(&snap);
         assert!(client.screen().contents().contains("hello workbench"));
         assert!(client.screen().contents().contains("second line"));
+    }
+
+    /// Agents print links as labels. A pane that attaches gets this snapshot,
+    /// so an address missing from it is a link that does nothing.
+    #[test]
+    fn snapshot_keeps_link_addresses_on_screen_and_in_scrollback() {
+        let link = |uri: &str, label: &str| format!("\x1b]8;;{uri}\x1b\\{label}\x1b]8;;\x1b\\");
+        let mut emu = Vt100Emulator::new(4, 20, 200);
+        emu.process(format!("a  {} b\r\n", link("https://old.test/a;b", "界old")).as_bytes());
+        for _ in 0..6 {
+            emu.process(b"filler\r\n");
+        }
+        // Two links side by side, then one that wraps onto the last row.
+        let pair = link("https://one.test", "one") + &link("file:///two.png", "two");
+        emu.process(format!("{pair} plain\r\n").as_bytes());
+        emu.process(link("https://wrap.test", "a label longer than the row").as_bytes());
+
+        let mut client = vt100::Parser::new(4, 20, 200);
+        client.process(&emu.snapshot_vt());
+        let linked = |parser: &vt100::Parser, row: u16| {
+            let mut out: Vec<(String, String)> = Vec::new();
+            for cell in (0..20).filter_map(|col| parser.screen().cell(row, col)) {
+                let Some(uri) = cell.hyperlink().filter(|_| cell.has_contents()) else {
+                    continue;
+                };
+                match out.last_mut() {
+                    Some((last, text)) if last == uri => text.push_str(&cell.contents()),
+                    _ => out.push((uri.into(), cell.contents())),
+                }
+            }
+            out
+        };
+        let own = |uri: &str, text: &str| (uri.to_string(), text.to_string());
+        assert_eq!(
+            linked(&client, 1),
+            [
+                own("https://one.test", "one"),
+                own("file:///two.png", "two")
+            ]
+        );
+        assert_eq!(
+            linked(&client, 2),
+            [own("https://wrap.test", "a label longer than ")]
+        );
+        assert_eq!(linked(&client, 3), [own("https://wrap.test", "the row")]);
+        assert_eq!(client.screen().contents(), emu.parser.screen().contents());
+
+        client.set_scrollback(usize::MAX);
+        assert_eq!(linked(&client, 0), [own("https://old.test/a;b", "界old")]);
+        assert!(client.screen().contents().starts_with("a  界old b\n"));
+    }
+
+    /// A snapshot can fall between a link's opening and its label.
+    #[test]
+    fn snapshot_carries_a_link_that_is_still_open() {
+        let mut emu = Vt100Emulator::new(4, 20, 200);
+        emu.process(b"\x1b]8;;https://open.test\x1b\\");
+        let mut client = vt100::Parser::new(4, 20, 200);
+        client.process(&emu.snapshot_vt());
+        client.process(b"label");
+        let cell = client.screen().cell(0, 0).unwrap();
+        assert_eq!(cell.hyperlink(), Some("https://open.test"));
     }
 
     #[test]

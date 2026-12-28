@@ -24,6 +24,27 @@ impl BufWrite for ClearRowForward {
     }
 }
 
+/// OSC 8: what follows links to `uri`, or to nothing.
+#[derive(Default, Debug)]
+#[must_use = "this struct does nothing unless you call write_buf"]
+pub struct Hyperlink<'a> {
+    uri: Option<&'a str>,
+}
+
+impl<'a> Hyperlink<'a> {
+    pub fn new(uri: Option<&'a str>) -> Self {
+        Self { uri }
+    }
+}
+
+impl BufWrite for Hyperlink<'_> {
+    fn write_buf(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(b"\x1b]8;;");
+        buf.extend_from_slice(self.uri.unwrap_or_default().as_bytes());
+        buf.extend_from_slice(b"\x1b\\");
+    }
+}
+
 #[derive(Default, Debug)]
 #[must_use = "this struct does nothing unless you call write_buf"]
 pub struct Crlf;

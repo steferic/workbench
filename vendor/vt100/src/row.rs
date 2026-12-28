@@ -173,6 +173,8 @@ impl Row {
         }
 
         let mut erase: Option<(u16, &crate::attrs::Attrs)> = None;
+        // Closed again before the row ends, so no state crosses rows.
+        let mut link: Option<&str> = None;
         for (col, cell) in self
             .cells()
             .enumerate()
@@ -241,6 +243,11 @@ impl Row {
                         prev_attrs = *attrs;
                     }
 
+                    if link != cell.hyperlink() {
+                        link = cell.hyperlink();
+                        crate::term::Hyperlink::new(link).write_buf(contents);
+                    }
+
                     prev_pos.col += if cell.is_wide() { 2 } else { 1 };
                     let cell_contents = cell.contents();
                     contents.extend(cell_contents.as_bytes());
@@ -248,6 +255,9 @@ impl Row {
                     erase = Some((pos.col, attrs));
                 }
             }
+        }
+        if link.is_some() {
+            crate::term::Hyperlink::new(None).write_buf(contents);
         }
         if let Some((prev_col, attrs)) = erase {
             let new_pos = crate::grid::Pos { row, col: prev_col };
