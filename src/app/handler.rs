@@ -842,8 +842,13 @@ fn remote_tick(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) 
     // Other Macs are read whether or not this one serves a phone: the
     // Machines window needs them either way. A no-op after the first call.
     crate::remote::peers::start(&state.system.user_config.machines);
-    if !state.system.remote_tried {
-        state.system.remote_tried = true;
+    let first_try = state.system.remote_tried.is_none();
+    let due = state
+        .system
+        .remote_tried
+        .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30));
+    if state.system.remote.is_none() && due {
+        state.system.remote_tried = Some(Instant::now());
         let port = state.system.user_config.remote_port;
         if port != 0 {
             // Kept in the config so the phone's bookmark survives a restart.
@@ -856,7 +861,9 @@ fn remote_tick(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) 
                 }
             }
             let token = state.system.user_config.remote_token.clone();
-            state.system.push = crate::remote::Push::load();
+            if first_try {
+                state.system.push = crate::remote::Push::load();
+            }
             let push_key = state.system.push.public_key();
             let (tx, rx) = mpsc::unbounded_channel();
             match Remote::start(
@@ -874,7 +881,10 @@ fn remote_tick(state: &mut AppState, action_tx: &mpsc::UnboundedSender<Action>) 
                 }
                 // No tailnet, or the port is taken: the TUI carries on without
                 // it rather than refusing to start.
-                Err(err) => crate::logger::warn(format!("phone view unavailable: {err}")),
+                Err(err) if first_try => {
+                    crate::logger::warn(format!("phone view unavailable: {err}"))
+                }
+                Err(_) => {}
             }
         }
     }

@@ -63,6 +63,8 @@ export interface WorkspaceDto {
   diff_stat: DiffStatDto | null;
   notepad: string;
   parallel_tasks: ParallelTaskDto[];
+  /** The other Mac this project is on; absent for this one. */
+  machine?: string;
 }
 
 export interface TodoItemDto {
@@ -106,6 +108,8 @@ export interface SessionDto {
   todo_paused: boolean;
   todo_holding: string | null;
   steps: AgentStepDto[];
+  /** The other Mac this session runs on; absent for this one. */
+  machine?: string;
 }
 
 export interface DeskRowView {
@@ -168,10 +172,37 @@ export interface MediaDto {
 
 export interface MachineView {
   name: string;
-  online: boolean;
-  agents?: number;
-  blocked?: number;
-  error?: string | null;
+  status: "online" | "offline" | "connecting" | string;
+  error: string | null;
+  host: string;
+  /** Its projects can be opened here; false for an older Workbench. */
+  desktop: boolean;
+  agents: number;
+  blocked: number;
+  /** Its projects are in this snapshot (set by the app, see lib/daemon). */
+  open?: boolean;
+  /** Connected right now, so its terminals take input. */
+  live?: boolean;
+}
+
+/** A Mac asking to connect to this one. */
+export interface PairRequest {
+  name: string;
+  code: string;
+}
+
+/** This Mac asking to connect to another. */
+export interface Pairing extends PairRequest {
+  status: "waiting" | "connected" | "declined" | "failed" | string;
+  error: string | null;
+}
+
+/** One of your computers on the tailnet. */
+export interface FoundMachine {
+  name: string;
+  short: string;
+  url: string;
+  state: "ready" | "older" | "closed" | "asleep" | "offline" | "connected" | string;
 }
 
 export interface AgentConfigDto {
@@ -255,11 +286,16 @@ export interface DesktopSnapshot {
   media: MediaDto[];
   active_media_id: string | null;
   machines: MachineView[];
+  pair_request: PairRequest | null;
+  pairing: Pairing | null;
   remote_agents: RemoteAgentDto[];
   machines_message: string | null;
   phone_url: string | null;
   canvas_url: string | null;
+  /** This Mac's agents, as Settings edits them. */
   agents_config: AgentConfigDto[];
+  /** The agents that can start in the selected project, on whichever Mac. */
+  launch_agents: AgentConfigDto[];
   sounds: SoundsDto;
   toasts: ToastDto[];
 }

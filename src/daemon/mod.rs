@@ -6,6 +6,7 @@
 //! an authenticated loopback HTTP + WebSocket bridge for desktop clients.
 
 pub mod diff;
+mod machine;
 pub mod protocol;
 pub mod pty_stream;
 pub mod server;
@@ -292,6 +293,28 @@ pub fn register_workspace(info: &DaemonInfo, path: &Path, name: Option<&str>) ->
         bail!("daemon rejected workspace registration ({status}): {body}");
     }
     Ok(serde_json::from_str(&body).unwrap_or(json!({ "ok": true })))
+}
+
+/// Add a project without this Mac's own window jumping to it: another Mac
+/// put it here.
+pub fn open_quietly(path: &Path) -> Result<()> {
+    let info = running_info().context("Workbench is not running")?;
+    let body = serde_json::to_vec(&json!({
+        "method": "workspace.add",
+        "params": { "path": path.display().to_string() },
+    }))?;
+    let (status, body) = loopback_http_timeout(
+        info.port,
+        "POST",
+        "/api/cmd?peer=1",
+        Some(&info.token),
+        Some(&body),
+        Duration::from_secs(15),
+    )?;
+    if status != 200 {
+        bail!("{body}");
+    }
+    Ok(())
 }
 
 pub fn stop_daemon() -> Result<bool> {
@@ -582,6 +605,7 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
         version: env!("CARGO_PKG_VERSION").to_string(),
     };
     write_daemon_info(&info)?;
+    crate::remote::tunnel::offer(info.port, &info.token);
     crate::logger::warn(format!("workbench daemon listening on 127.0.0.1:{}", addr.port()));
 
     let mut audio_player: Option<AudioPlayer> = None;
@@ -598,6 +622,7 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
     let mut last_pty_snapshot_save = Instant::now();
     let mut snap_dirty = true;
     let mut known_blocked: HashSet<Uuid> = HashSet::new();
+    let mut other_macs = machine::Watch::default();
     let mut last_active_media: Option<String> = None;
 
     loop {
@@ -625,7 +650,19 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
                         let _ = reply.send(res);
                         snap_dirty = true;
                     }
-                    DaemonRequest::Command { method, params, reply } => {
+                    DaemonRequest::Command { method, params, from_peer, reply } => {
+                        if from_peer && !machine::allowed(&method) {
+                            let _ = reply.send(Err(format!(
+                                "`{method}` only works in the window of that Mac"
+                            )));
+                            continue;
+                        }
+                        if let Some(run) = machine::slow_command(&state, &method, &params) {
+                            tokio::task::spawn_blocking(move || {
+                                let _ = reply.send(run());
+                            });
+                            continue;
+                        }
                         // Offload git diff computation to tokio's blocking thread pool so
                         // large diffs never freeze the daemon event loop or live PTY streams.
                         if method == "session.diff" || method == "session.diff_file" {
@@ -691,15 +728,22 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
                             continue;
                         }
 
-                        let res = handle_command(
-                            &mut state,
-                            &method,
-                            &params,
-                            &pty_manager,
-                            &action_tx,
-                            &pty_tx,
-                            &event_tx,
-                        );
+                        let run = |state: &mut AppState| {
+                            handle_command(
+                                state,
+                                &method,
+                                &params,
+                                &pty_manager,
+                                &action_tx,
+                                &pty_tx,
+                                &event_tx,
+                            )
+                        };
+                        let res = if from_peer {
+                            machine::in_background(&mut state, run)
+                        } else {
+                            run(&mut state)
+                        };
                         let _ = reply.send(res);
                         snap_dirty = true;
                     }
@@ -804,6 +848,12 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
             }
         }
         known_blocked = current_blocked;
+        for event in other_macs.newly_blocked() {
+            emit_event(&event_tx, "agent_blocked", event);
+        }
+        if machine::save_connected(&mut state) {
+            snap_dirty = true;
+        }
 
         // Notify desktop UI when a new media preview becomes active.
         let active_media = state
@@ -1088,12 +1138,22 @@ fn handle_command(
     pty_tx: &mpsc::Sender<Action>,
     event_tx: &broadcast::Sender<Arc<String>>,
 ) -> Result<Value, String> {
+    if let Some(result) = machine::command(state, method, params) {
+        return result;
+    }
     match method {
         "pty.resize" => {
             let session_id = uuid_param(params, "session_id")?;
             let rows = params.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
             let cols = params.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
             let (rows, cols) = (rows.max(2), cols.max(10));
+            // Another Mac's window can show the same terminal at its own size.
+            // The one you turn to takes it over, and has to draw it afresh.
+            let changed = state
+                .system
+                .output_buffers
+                .get(&session_id)
+                .is_some_and(|parser| parser.screen().size() != (rows, cols));
             if let Some(handle) = state.system.pty_handles.get(&session_id) {
                 let _ = handle.resize(rows, cols);
             }
@@ -1112,7 +1172,7 @@ fn handle_command(
                     state.system.native_history_dirty.insert(session_id);
                 }
             }
-            Ok(json!({ "rows": rows, "cols": cols }))
+            Ok(json!({ "rows": rows, "cols": cols, "changed": changed }))
         }
 
         "pty.input" => {
@@ -1610,7 +1670,7 @@ fn handle_command(
         "workspace.add" => {
             let path = str_param(params, "path")?;
             let name = params.get("name").and_then(Value::as_str);
-            let id = register_or_select_workspace(state, Path::new(path), name)?;
+            let id = register_or_select_workspace(state, &crate::remote::share::expand(path).unwrap_or_else(|_| path.into()), name)?;
             start_workspace_sessions(state, pty_manager, pty_tx);
             Ok(json!({ "workspace_id": id }))
         }
@@ -1922,6 +1982,13 @@ fn handle_command(
         }
 
         "session.worktree_switch" => {
+            // Leaving a worktree applies to the selected project.
+            if let Ok(ws_id) = uuid_param(params, "workspace_id") {
+                if let Some(idx) = state.data.workspaces.iter().position(|w| w.id == ws_id) {
+                    state.ui.selected_workspace_idx = idx;
+                    state.ws_ui_mut();
+                }
+            }
             let session_id = params
                 .get("session_id")
                 .and_then(Value::as_str)

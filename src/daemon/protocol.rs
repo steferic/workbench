@@ -7,7 +7,7 @@ use crate::models::{SessionStatus, TodoState};
 use crate::theme::{Theme, ThemeMode};
 use ratatui::style::Color;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// Binary WebSocket frame tags (1-byte tag + 16-byte session UUID + raw payload).
@@ -290,6 +290,47 @@ pub struct AgentConfigDto {
     pub api_key_cmd: Option<String>,
 }
 
+/// Another Mac running Workbench. Its token stays in the daemon.
+#[derive(Debug, Clone, Serialize)]
+pub struct MachineDto {
+    pub name: String,
+    /// "online" | "offline" | "connecting"
+    pub status: &'static str,
+    pub error: Option<String>,
+    /// Its address, where its dev servers answer too.
+    pub host: String,
+    /// Its projects can be opened here. False for an older Workbench.
+    pub desktop: bool,
+    pub agents: usize,
+    pub blocked: usize,
+}
+
+fn machines() -> Vec<MachineDto> {
+    let Some(peers) = crate::remote::peers::get() else {
+        return Vec::new();
+    };
+    peers
+        .machines()
+        .into_iter()
+        .map(|machine| {
+            let snapshot = machine.snapshot.as_ref();
+            let agents = snapshot.map(|s| s.agents.as_slice()).unwrap_or_default();
+            MachineDto {
+                status: machine.status(),
+                error: machine.error.clone(),
+                host: url::Url::parse(&machine.config.url)
+                    .ok()
+                    .and_then(|url| url.host_str().map(str::to_string))
+                    .unwrap_or_default(),
+                desktop: snapshot.is_some_and(|s| s.desktop),
+                agents: agents.iter().filter(|a| a.status != "stopped").count(),
+                blocked: agents.iter().filter(|a| a.status == "blocked").count(),
+                name: machine.config.name,
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct RemoteAgentDto {
     pub key: String,
@@ -328,13 +369,17 @@ pub struct DesktopSnapshot {
     pub theme: ThemePaletteDto,
     pub available_themes: Vec<ThemePaletteDto>,
     pub workspaces: Vec<WorkspaceDto>,
-    pub sessions: HashMap<Uuid, Vec<SessionDto>>,
+    pub sessions: BTreeMap<Uuid, Vec<SessionDto>>,
     pub desk: Vec<crate::remote::DeskRowView>,
     pub servers: Vec<ServerDto>,
     pub jobs: Vec<JobDto>,
     pub media: Vec<MediaDto>,
     pub active_media_id: Option<String>,
-    pub machines: Vec<crate::remote::peers::MachineView>,
+    pub machines: Vec<MachineDto>,
+    /// A Mac asking to connect to this one, waiting for your answer.
+    pub pair_request: Option<crate::remote::pair::IncomingView>,
+    /// This Mac asking to connect to another.
+    pub pairing: Option<crate::remote::pair::OutgoingView>,
     pub remote_agents: Vec<RemoteAgentDto>,
     pub machines_message: Option<String>,
     pub phone_url: Option<String>,
@@ -384,7 +429,7 @@ pub fn build_snapshot(state: &AppState) -> DesktopSnapshot {
     // Build ordered workspace list matching TUI visual order.
     let order = state.workspace_visual_order();
     let mut workspaces = Vec::with_capacity(order.len());
-    let mut sessions_map: HashMap<Uuid, Vec<SessionDto>> = HashMap::new();
+    let mut sessions_map: BTreeMap<Uuid, Vec<SessionDto>> = BTreeMap::new();
 
     for idx in order {
         let Some(ws) = state.data.workspaces.get(idx) else {
@@ -572,12 +617,12 @@ pub fn build_snapshot(state: &AppState) -> DesktopSnapshot {
         });
     }
 
-    // Reuse published remote snapshot for desk, machines, and media library.
-    let (desk, machines, media_views) = state
+    // Reuse published remote snapshot for desk and media library.
+    let (desk, media_views) = state
         .system
         .remote_state
         .lock()
-        .map(|snap| (snap.desk.clone(), snap.machines.clone(), snap.media.clone()))
+        .map(|snap| (snap.desk.clone(), snap.media.clone()))
         .unwrap_or_default();
 
     let media = media_views
@@ -777,7 +822,9 @@ pub fn build_snapshot(state: &AppState) -> DesktopSnapshot {
         jobs,
         media,
         active_media_id,
-        machines,
+        machines: machines(),
+        pair_request: crate::remote::pair::incoming(),
+        pairing: crate::remote::pair::outgoing(),
         remote_agents,
         machines_message,
         phone_url,

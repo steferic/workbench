@@ -20,6 +20,8 @@ interface CommandPaletteProps {
   onOpenDesk: () => void;
   onOpenJobs: () => void;
   onOpenSettings: () => void;
+  onOpenMachines: () => void;
+  onOpenMacs: (tab: "projects" | "files") => void;
   onOpenParallel: () => void;
   onOpenCanvas: (wsId: string) => void;
   onTogglePreview: () => void;
@@ -36,6 +38,8 @@ export function CommandPalette({
   onOpenDesk,
   onOpenJobs,
   onOpenSettings,
+  onOpenMachines,
+  onOpenMacs,
   onOpenParallel,
   onOpenCanvas,
   onTogglePreview,
@@ -105,10 +109,32 @@ export function CommandPalette({
         icon: "action",
         run: onOpenSettings,
       },
+      {
+        id: "open-machines",
+        label: "Connect or Manage Your Other Macs",
+        category: "Settings",
+        icon: "action",
+        run: onOpenMachines,
+      },
+      {
+        id: "sync-projects",
+        label: "Sync Projects Across Your Macs",
+        category: "Macs",
+        icon: "action",
+        run: () => onOpenMacs("projects"),
+      },
+      {
+        id: "copy-files",
+        label: "Copy Files Between Your Macs",
+        category: "Macs",
+        icon: "action",
+        run: () => onOpenMacs("files"),
+      },
     ];
 
-    if (snapshot.selected_workspace_id) {
-      const wsId = snapshot.selected_workspace_id;
+    const selected = snapshot.workspaces.find((w) => w.id === snapshot.selected_workspace_id);
+    if (selected && !selected.machine) {
+      const wsId = selected.id;
       items.push({
         id: "open-canvas",
         label: "Open Repository Map Canvas",
@@ -119,9 +145,10 @@ export function CommandPalette({
     }
 
     for (const ws of snapshot.workspaces) {
+      const name = ws.machine ? `${ws.name} @ ${ws.machine}` : ws.name;
       items.push({
         id: `ws-${ws.id}`,
-        label: ws.name,
+        label: name,
         subtitle: ws.path,
         category: "Workspaces",
         icon: "workspace",
@@ -131,7 +158,7 @@ export function CommandPalette({
         items.push({
           id: `sess-${s.id}`,
           label: `${s.label} (${s.short_id})`,
-          subtitle: `${ws.name}${s.model ? ` · ${s.model}` : ""} · ${s.activity}`,
+          subtitle: `${name}${s.model ? ` · ${s.model}` : ""} · ${s.activity}`,
           category: "Sessions",
           icon: s.is_terminal ? "terminal" : "agent",
           run: () => onSelectSession(s.id),
@@ -145,6 +172,8 @@ export function CommandPalette({
     onOpenDesk,
     onOpenJobs,
     onOpenSettings,
+    onOpenMachines,
+    onOpenMacs,
     onOpenParallel,
     onOpenCanvas,
     onTogglePreview,

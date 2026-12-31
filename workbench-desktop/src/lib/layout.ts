@@ -4,6 +4,8 @@ export interface PaneNode {
   type: "pane";
   id: string;
   sessionId: string;
+  /** The other Mac its session is on, so the pane waits for that Mac. */
+  machine?: string;
 }
 
 export interface SplitNode {
@@ -73,8 +75,9 @@ export function splitPane(
   direction: SplitDirection,
   newSessionId: string,
   ratio = 0.5,
+  machine?: string,
 ): { tree: LayoutNode; newPaneId: string } {
-  const newPane = createSinglePane(newSessionId);
+  const newPane: PaneNode = { ...createSinglePane(newSessionId), ...(machine && { machine }) };
   let inserted = false;
 
   const visit = (node: LayoutNode): LayoutNode => {
@@ -148,7 +151,7 @@ export function setPaneSession(
   sessionId: string,
 ): LayoutNode {
   if (tree.type === "pane") {
-    return tree.id === paneId ? { ...tree, sessionId } : tree;
+    return tree.id === paneId ? { type: "pane", id: tree.id, sessionId } : tree;
   }
   const nextFirst = setPaneSession(tree.first, paneId, sessionId);
   const nextSecond = setPaneSession(tree.second, paneId, sessionId);
@@ -196,10 +199,14 @@ export function reconcileLayout(
   tree: LayoutNode | null,
   validSessionIds: Set<string>,
   fallbackSessionId: string | null,
+  /** Macs whose sessions are not known yet; their panes stay. */
+  awaited: Set<string> = new Set(),
 ): LayoutNode | null {
   const prune = (node: LayoutNode): LayoutNode | null => {
     if (node.type === "pane") {
-      return validSessionIds.has(node.sessionId) ? node : null;
+      return validSessionIds.has(node.sessionId) || (node.machine && awaited.has(node.machine))
+        ? node
+        : null;
     }
     const nextFirst = prune(node.first);
     const nextSecond = prune(node.second);

@@ -9,14 +9,13 @@ use super::commands::Request as CommandRequest;
 use super::http::Request;
 use anyhow::{anyhow, Result};
 use std::net::{IpAddr, SocketAddr, TcpListener};
-use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tiny_http::{Header, Response};
 use tokio::sync::mpsc;
 
 use super::transfer::{self, RECEIVE_PATH};
-use super::{page, Shared};
+use super::{page, pair, share, tunnel, Shared};
 use crate::app::Action;
 
 /// Where the server listens, and the token it demands.
@@ -147,25 +146,6 @@ pub enum RemoteCommand {
     },
 }
 
-/// This machine's Tailscale address, if it is on a tailnet.
-///
-/// Binding here rather than `0.0.0.0` is deliberate: the page is reachable
-/// from your own devices and from nothing else, with no firewall rule to get
-/// wrong.
-pub fn tailscale_addr() -> Option<IpAddr> {
-    let output = Command::new("tailscale")
-        .arg("ip")
-        .arg("-4")
-        .output()
-        .ok()?;
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .next()?
-        .trim()
-        .parse()
-        .ok()
-}
-
 /// A token that is easy to keep in a bookmark and hard to guess.
 pub fn new_token() -> String {
     use rand::Rng;
@@ -192,7 +172,7 @@ impl Remote {
         commands: mpsc::UnboundedSender<CommandRequest>,
         _actions: mpsc::UnboundedSender<Action>,
     ) -> Result<Remote> {
-        let ip = tailscale_addr()
+        let ip = super::tailscale::addr()
             .ok_or_else(|| anyhow!("no Tailscale address; is tailscale running?"))?;
         let addr = SocketAddr::new(ip, port);
         let config = RemoteConfig { addr, token };
@@ -243,6 +223,24 @@ fn start_workers(
                 };
                 let mut head = false;
                 let response = match Request::read(&mut stream) {
+                    // These last as long as the other Mac's window is open or
+                    // its file takes, so they get a thread of their own
+                    // rather than one of these eight.
+                    Ok(request) if request.url().starts_with(share::PREFIX) => {
+                        let (_, query) = request.url().split_once('?').unwrap_or_default();
+                        if authorized(&request, &query_params(query), &token) {
+                            let window = request.url().split('?').next() == Some(tunnel::PATH);
+                            std::thread::spawn(move || {
+                                if window {
+                                    tunnel::serve(&request, stream);
+                                } else {
+                                    share::serve(request, stream);
+                                }
+                            });
+                            continue;
+                        }
+                        status(401, "unauthorized").boxed()
+                    }
                     Ok(mut request) => {
                         head = request.method().as_str() == "HEAD";
                         if request.url().starts_with("/media/") {
@@ -374,6 +372,20 @@ fn handle(
             return bytes(body, content_type);
         }
     }
+    // A Mac that is not connected yet has no token. All it can do is ask, and
+    // you answer in the window of this one (see `pair`).
+    if path == pair::PATH {
+        if request.method().as_str() != "POST" {
+            return status(405, "Use POST");
+        }
+        let answer = read_limited(request.as_reader(), 4096)
+            .map_err(|(code, reason)| (code, reason.to_string()))
+            .and_then(|body| pair::asked(request.peer(), &body, token));
+        return match answer {
+            Ok(body) => json(body),
+            Err((code, reason)) => status(code, &reason),
+        };
+    }
     if !authorized(request, &query_params(query), token) {
         return status(401, "unauthorized");
     }
@@ -381,7 +393,10 @@ fn handle(
     // The instance check guards commands to agents across a restart. Hiding
     // a word in the cloud is not one, and the words page has no instance id.
     // A file from another Mac is not a command to an agent either.
-    let raw_body = path == "/api/upload" || path == RECEIVE_PATH || path.starts_with("/api/words/");
+    let raw_body = path == "/api/upload"
+        || path == RECEIVE_PATH
+        || path == pair::BACK_PATH
+        || path.starts_with("/api/words/");
     if request.method().as_str() == "POST" && !raw_body {
         let Some(instance) = request
             .headers()
@@ -467,16 +482,28 @@ fn handle(
                     ),
                 };
             }
-            if !shared
-                .lock()
-                .ok()
-                .is_some_and(|state| state.agents.iter().any(|a| Some(a.id.as_str()) == agent))
+            // A plain terminal is no agent, but another Mac can drop files on
+            // one here.
+            let session = params.iter().any(|(k, v)| k == "session" && v == "1");
+            if !session
+                && !shared.lock().ok().is_some_and(|state| {
+                    state.agents.iter().any(|a| Some(a.id.as_str()) == agent)
+                })
             {
                 return status(404, "This agent no longer exists.");
             }
             upload(request, &params)
         }
         ("POST", RECEIVE_PATH) => receive(request, &query_params(query)),
+        ("POST", pair::BACK_PATH) => {
+            let answer = read_limited(request.as_reader(), 4096)
+                .map_err(|(code, reason)| (code, reason.to_string()))
+                .and_then(|body| pair::connected_back(request.peer(), &body));
+            match answer {
+                Ok(()) => json("{}".into()),
+                Err((code, reason)) => status(code, &reason),
+            }
+        }
         // Text from an agent or a person on another Mac. The agent is told
         // which Mac, and how to send files back to it.
         ("POST", "/api/message") => {
@@ -1314,7 +1341,12 @@ mod tests {
         if let Some(tag) = tag {
             request = request.with_header(header("If-None-Match", tag));
         }
-        state_body(&request.into(), &[("agent".into(), agent.into())], shared)
+        // This Mac's agents only: another test may be reading a peer.
+        let params = [
+            ("agent".into(), agent.into()),
+            ("local".into(), "1".into()),
+        ];
+        state_body(&request.into(), &params, shared)
     }
 
     #[test]

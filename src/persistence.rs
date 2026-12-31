@@ -190,6 +190,25 @@ pub fn load() -> Result<PersistedState> {
     }
 }
 
+/// The folders of the saved workspaces, for a reader that must not touch the
+/// file: `load` sets an unreadable one aside.
+pub fn saved_workspace_paths() -> Vec<PathBuf> {
+    config_path()
+        .ok()
+        .and_then(|path| fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|state| {
+            let workspaces = state.get("workspaces")?.as_array()?;
+            Some(
+                workspaces
+                    .iter()
+                    .filter_map(|w| w.get("path")?.as_str().map(PathBuf::from))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
 fn load_inner(path: &PathBuf) -> Result<PersistedState> {
     let contents = fs::read_to_string(path)?;
 

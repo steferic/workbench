@@ -154,6 +154,17 @@ pub fn load_roster(workspace_id: &str) -> Result<Roster> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+/// Every workspace's roster that can be read.
+pub fn all_rosters() -> Vec<Roster> {
+    let Ok(entries) = comms_root().and_then(|root| Ok(fs::read_dir(root)?)) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| load_roster(&entry.file_name().to_string_lossy()).ok())
+        .collect()
+}
+
 /// Locate the workspace whose path contains `cwd` (used when the CLI runs
 /// outside a workbench PTY and `WORKBENCH_WORKSPACE` is unset). Picks the
 /// longest matching workspace path so nested workspaces resolve correctly.
@@ -497,14 +508,14 @@ to or you are genuinely blocked, not by default.
 ### Other Macs
 
 The user may run Workbench on other Macs too, listed in `[[machines]]`.
-Each Mac only sends files; nothing can read files off a Mac from outside.
 
 - `workbench machines` — list the other Macs and their agents, with the `<machine>~<agent>` address of each
 - `workbench send <machine> <files or folders…> --to <agent>` — send files; they land in `~/Workbench Inbox/<sender>/<date time>/` there, and the agent is told where
+- `workbench copy <machine>:<path> <folder>` — get files FROM another Mac; `workbench copy <files…> <machine>:` puts them in its Workbench Inbox, and both sides may be other Macs. It needs the Workbench app open there; if it is not, ask an agent there to send the file
+- `workbench sync --status` — how this project stands on each Mac. `workbench sync` pushes the main Mac's commits to GitHub and moves the other Macs to them; it never commits, merges or forces, and says which copies it left alone and why. It publishes the user's commits and changes files on their other Macs, so run it only when the user asks to sync
 - `workbench ask <machine>~<agent> "question" --wait` — put a question to an agent on another Mac and print its answer
 
-To get a file FROM another Mac, ask an agent there to send it to you. A
-message from another Mac starts with `[From <machine> through Workbench; …]`
+A message from another Mac starts with `[From <machine> through Workbench; …]`
 and names the command that sends files back to it.
 
 ### Choosing the right collaboration pattern

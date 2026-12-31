@@ -155,6 +155,11 @@ pub struct UserConfig {
     /// Mac's phone view: its address and its `remote_token`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<MachineConfig>,
+    /// When you made this the main Mac, whose projects the others follow
+    /// (see `repos`), in unix seconds. The newest wins when two Macs say so,
+    /// so making another one the main Mac needs nothing changed here.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sync_main_since: u64,
     #[serde(default = "default_true")]
     pub use_alternate_screen: bool,
 
@@ -339,8 +344,14 @@ fn default_agent_memory_limit_mb() -> u64 {
     4096
 }
 
+pub const DEFAULT_REMOTE_PORT: u16 = 8765;
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 fn default_remote_port() -> u16 {
-    8765
+    DEFAULT_REMOTE_PORT
 }
 
 impl UserConfig {
@@ -372,6 +383,7 @@ impl Default for UserConfig {
             expose_dev_servers: true,
             agent_memory_limit_mb: default_agent_memory_limit_mb(),
             machines: Vec::new(),
+            sync_main_since: 0,
             use_alternate_screen: default_true(),
             live_scrollback_rows: 0,
             transcript_max_lines: 0,

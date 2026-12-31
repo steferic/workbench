@@ -1,12 +1,10 @@
 //! Files between Macs.
 //!
-//! A Mac only ever sends. `workbench send` — or `f` in the Machines window —
-//! pushes files to another Mac's Workbench, which writes them under
-//! `~/Workbench Inbox/<sender>/<when>/`. There is no route that reads a file
-//! off a Mac: getting something from the other one means asking an agent
-//! there to send it (`workbench ask mbp6~ab12 "send me the ship textures"`),
-//! so each Mac keeps the say over what leaves it, and the token never
-//! becomes a key to every file on the disk.
+//! `workbench send` — or `f` in the Machines window — pushes files to another
+//! Mac's Workbench, which writes them under `~/Workbench Inbox/<sender>/
+//! <when>/`. `workbench copy` and the app's Files window (`Copying`) go
+//! either way, and between two other Macs through this one. Reading a file
+//! off a Mac needs its desktop app running, for the reason in `share`.
 //!
 //! Each file is one request with the raw bytes as its body, streamed both
 //! ways, so a model of several gigabytes never sits in memory.
@@ -18,6 +16,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use std::io::Read;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const RECEIVE_PATH: &str = "/api/receive";
@@ -136,12 +136,17 @@ pub fn receive(
     }
 
     let folder = root.join(&from).join(&batch);
-    let mut target = folder.clone();
-    for part in &cleaned {
-        target.push(part);
-    }
+    let path = store(&folder, &cleaned, body)?;
+    Ok(Received { path, folder })
+}
+
+/// Write one file below `folder`, under a free name if its own is taken.
+/// `parts` are already safe names.
+fn store(folder: &Path, parts: &[String], body: &mut dyn Read) -> Result<PathBuf, (u16, String)> {
+    let mut target = folder.to_path_buf();
+    target.extend(parts);
     let io = |err: std::io::Error| (500, format!("could not store the file: {err}"));
-    let parent = target.parent().unwrap_or(&folder).to_path_buf();
+    let parent = target.parent().unwrap_or(folder).to_path_buf();
     std::fs::create_dir_all(&parent).map_err(io)?;
     let file_name = target
         .file_name()
@@ -177,10 +182,7 @@ pub fn receive(
         Err((409, "too many files of that name".to_string()))
     })();
     let _ = std::fs::remove_file(&partial);
-    Ok(Received {
-        path: written?,
-        folder,
-    })
+    written
 }
 
 /// `ship.glb` → `ship (2).glb`.
@@ -382,6 +384,20 @@ impl Remote {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<Sent> {
         let files = collect(paths)?;
+        self.send_from(&files, progress, &mut |file| {
+            let opened = std::fs::File::open(&file.path)
+                .with_context(|| format!("could not open {}", file.path.display()))?;
+            Ok(Box::new(opened))
+        })
+    }
+
+    /// Send files that `open` reads, from this Mac or through it.
+    fn send_from(
+        &self,
+        files: &[Outgoing],
+        progress: &mut dyn FnMut(Progress),
+        open: &mut dyn FnMut(&Outgoing) -> Result<Box<dyn Read>>,
+    ) -> Result<Sent> {
         // An older Workbench there would refuse only after part of a large
         // file went, and the error would be a broken pipe. An empty request
         // asks first: this route answers it with a 400, an old one with 404.
@@ -403,9 +419,8 @@ impl Remote {
         let batch = chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string();
         let from = host_name();
         let mut sent = Sent::default();
-        for file in &files {
-            let mut reader = std::fs::File::open(&file.path)
-                .with_context(|| format!("could not open {}", file.path.display()))?;
+        for file in files {
+            let mut reader = open(file)?;
             let path = format!(
                 "{RECEIVE_PATH}?t={}&from={}&batch={}&name={}",
                 peers::encode(&self.config.token),
@@ -421,7 +436,7 @@ impl Remote {
                     "Content-Type".to_string(),
                     "application/octet-stream".to_string(),
                 )],
-                &mut reader,
+                &mut *reader,
                 file.size,
                 &mut |done| {
                     progress(Progress {
@@ -564,14 +579,17 @@ pub fn human_bytes(bytes: u64) -> String {
     format!("{value:.1} {unit}")
 }
 
-struct Outgoing {
+/// One file to copy. `name` is its path inside what was asked for.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Outgoing {
     path: PathBuf,
     /// Its path inside the batch, `/` between the parts.
     name: String,
     size: u64,
 }
 
-fn collect(paths: &[PathBuf]) -> Result<Vec<Outgoing>> {
+/// Every file in `paths`, folders walked.
+pub fn collect(paths: &[PathBuf]) -> Result<Vec<Outgoing>> {
     let mut out = Vec::new();
     for path in paths {
         let meta =
@@ -639,6 +657,184 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<Outgoing>) -> Resu
         }
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Between any two Macs
+// ---------------------------------------------------------------------------
+
+/// Copy files and folders from one Mac to another. An empty name is this
+/// Mac. Two other Macs need not know each other: the bytes pass through here
+/// without being kept.
+pub struct Copying<'a> {
+    pub from: &'a str,
+    pub paths: &'a [String],
+    pub to: &'a str,
+    /// A folder on this Mac to copy into, instead of the inbox.
+    pub into: Option<&'a Path>,
+    /// Set to stop it.
+    pub stop: &'a Arc<AtomicBool>,
+}
+
+/// Ends the copy with an error once `stop` is set.
+struct Stoppable {
+    inner: Box<dyn Read>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Read for Stoppable {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(std::io::Error::other("stopped"));
+        }
+        self.inner.read(buffer)
+    }
+}
+
+impl Copying<'_> {
+    pub fn run(&self, progress: &mut dyn FnMut(Progress)) -> Result<Sent> {
+        if self.from == self.to {
+            bail!("choose two different Macs");
+        }
+        let source = match self.from {
+            "" => None,
+            name => Some(super::sync::machine(name)?),
+        };
+        let files = match &source {
+            None => {
+                let paths: Result<Vec<PathBuf>> =
+                    self.paths.iter().map(|p| super::share::expand(p)).collect();
+                collect(&paths?)?
+            }
+            Some(config) => {
+                let mut files = Vec::new();
+                for path in self.paths {
+                    let query = format!("&path={}", peers::encode(path));
+                    let wait = Duration::from_secs(60);
+                    let some: Vec<Outgoing> =
+                        super::sync::ask(config, "GET", super::share::TREE, &query, b"", wait)?;
+                    files.extend(some);
+                }
+                files
+            }
+        };
+        let mut open = |file: &Outgoing| -> Result<Box<dyn Read>> {
+            let inner: Box<dyn Read> =
+                match &source {
+                    None => Box::new(
+                        std::fs::File::open(&file.path)
+                            .with_context(|| format!("could not open {}", file.path.display()))?,
+                    ),
+                    Some(config) => {
+                        let path = format!(
+                            "{}?t={}&path={}",
+                            super::share::FILE,
+                            peers::encode(&config.token),
+                            peers::encode(&file.path.to_string_lossy())
+                        );
+                        Box::new(peers::download(&config.url, &path, file.size).with_context(
+                            || format!("could not get {} from {}", file.name, config.name),
+                        )?)
+                    }
+                };
+            Ok(Box::new(Stoppable {
+                inner,
+                stop: self.stop.clone(),
+            }))
+        };
+        if !self.to.is_empty() {
+            return connect(self.to)?.send_from(&files, progress, &mut open);
+        }
+        self.keep(&files, progress, &mut open)
+    }
+
+    /// Write the files on this Mac.
+    fn keep(
+        &self,
+        files: &[Outgoing],
+        progress: &mut dyn FnMut(Progress),
+        open: &mut dyn FnMut(&Outgoing) -> Result<Box<dyn Read>>,
+    ) -> Result<Sent> {
+        let folder = match self.into {
+            Some(folder) => folder.to_path_buf(),
+            None => {
+                let when = chrono::Local::now().format("%Y-%m-%d %H.%M.%S").to_string();
+                inbox()?.join(self.from).join(when)
+            }
+        };
+        let total = files.iter().map(|f| f.size).sum();
+        let mut sent = Sent {
+            folder: folder.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        for file in files {
+            // The other Mac names the files; none may land outside.
+            let parts: Option<Vec<String>> = file.name.split('/').map(clean_part).collect();
+            let parts = parts
+                .filter(|parts| parts.len() <= MAX_DEPTH + 1)
+                .with_context(|| format!("unusable file name: {}", file.name))?;
+            let mut body = Counted {
+                inner: open(file)?,
+                read: 0,
+                tell: &mut |read| {
+                    progress(Progress {
+                        name: &file.name,
+                        sent: sent.bytes + read,
+                        total,
+                    })
+                },
+            };
+            // One byte more than promised is never read, one less is an error.
+            let path = store(&folder, &parts, &mut Whole::new(&mut body, file.size))
+                .map_err(|(_, reason)| anyhow!("{}: {reason}", file.name))?;
+            sent.paths.push(path.to_string_lossy().into_owned());
+            sent.bytes += file.size;
+        }
+        Ok(sent)
+    }
+}
+
+struct Counted<'a> {
+    inner: Box<dyn Read>,
+    read: u64,
+    tell: &'a mut dyn FnMut(u64),
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        self.read += read as u64;
+        (self.tell)(self.read);
+        Ok(read)
+    }
+}
+
+/// Turns an end that comes too early into an error, so half a file is never
+/// kept as if it were whole.
+struct Whole<'a> {
+    inner: &'a mut dyn Read,
+    left: u64,
+}
+
+impl<'a> Whole<'a> {
+    fn new(inner: &'a mut dyn Read, left: u64) -> Self {
+        Self { inner, left }
+    }
+}
+
+impl Read for Whole<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            return Ok(0);
+        }
+        let limit = buffer.len().min(self.left.min(usize::MAX as u64) as usize);
+        let read = self.inner.read(&mut buffer[..limit])?;
+        if read == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        self.left -= read as u64;
+        Ok(read)
+    }
 }
 
 #[cfg(test)]
@@ -797,5 +993,37 @@ mod tests {
         assert_eq!(human_bytes(999), "999 B");
         assert_eq!(human_bytes(240_000_000), "240.0 MB");
         assert_eq!(human_bytes(3_500_000_000), "3.5 GB");
+    }
+
+    #[test]
+    fn a_fetched_file_is_whole_and_stays_in_its_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let into = folder.path().join("in");
+        std::fs::create_dir(&into).unwrap();
+        let stop = Default::default();
+        let copying = Copying {
+            from: "mbp6",
+            paths: &[],
+            to: "",
+            into: Some(&into),
+            stop: &stop,
+        };
+        let get = |name: &str, size: u64| {
+            let file = Outgoing {
+                path: PathBuf::from("/x"),
+                name: name.into(),
+                size,
+            };
+            copying.keep(&[file], &mut |_| {}, &mut |_| Ok(Box::new(&b"hello"[..])))
+        };
+        assert_eq!(get("a/b.txt", 5).unwrap().bytes, 5);
+        assert_eq!(std::fs::read(into.join("a/b.txt")).unwrap(), b"hello");
+        assert!(get("cut.txt", 9).is_err());
+        assert!(!into.join("cut.txt").exists(), "half a file is not kept");
+        for name in ["../out.txt", "/out.txt", "a/../../out.txt"] {
+            let _ = get(name, 5);
+            assert!(!folder.path().join("out.txt").exists(), "{name}");
+        }
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 }

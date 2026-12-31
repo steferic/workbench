@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   Pin,
   PinOff,
@@ -16,6 +16,7 @@ import {
   Crown,
   ArrowLeftRight,
   Code2,
+  Columns2,
   X,
   PanelLeftClose,
   Search,
@@ -31,6 +32,8 @@ import {
 } from "lucide-react";
 import type { AgentConfigDto, DesktopSnapshot, SessionDto, WorkspaceDto } from "../types";
 import { daemon, isTauriEnv } from "../lib/daemon";
+import { macAtPhysicalPoint } from "../lib/files";
+import { machineColor } from "./Machines";
 import {
   AgentStatusBadge,
   DiffStatBadge,
@@ -103,6 +106,10 @@ interface SidebarProps {
   onToggleDesk: () => void;
   onOpenJobs: () => void;
   onOpenSettings: () => void;
+  onOpenMachines: () => void;
+  onOpenMacs: (tab: "projects" | "files") => void;
+  onDropOnMac: (mac: string, paths: string[]) => void;
+  onOpenBeside: (sessionId: string) => void;
   onOpenParallel: () => void;
   onOpenCanvas: (wsId: string) => void;
   onOpenPreview: (url: string) => void;
@@ -128,12 +135,44 @@ export function Sidebar({
   onToggleDesk,
   onOpenJobs,
   onOpenSettings,
+  onOpenMachines,
+  onOpenMacs,
+  onDropOnMac,
+  onOpenBeside,
   onOpenParallel,
   onOpenCanvas,
   onOpenPreview,
   onOpenLatestMedia,
 }: SidebarProps) {
   const [localExpanded, setLocalExpanded] = useState(true);
+  const [collapsedMachines, setCollapsedMachines] = useState<Set<string>>(new Set());
+  /** The Mac that files are being dragged over. */
+  const [dropMac, setDropMac] = useState<string | null>(null);
+  const onDropOnMacRef = useRef(onDropOnMac);
+  onDropOnMacRef.current = onDropOnMac;
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void import("@tauri-apps/api/webview").then(async ({ getCurrentWebview }) => {
+      const stop = await getCurrentWebview().onDragDropEvent(({ payload }) => {
+        const mac = payload.type === "leave" ? null : macAtPhysicalPoint(payload.position);
+        setDropMac(payload.type === "drop" ? null : mac);
+        if (payload.type === "drop" && mac && payload.paths.length > 0) {
+          onDropOnMacRef.current(mac, payload.paths);
+        }
+      });
+      if (disposed) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+  /** The other Mac to add a typed project path on; `null` for this one. */
+  const [addOn, setAddOn] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
   const [showAllSpaces, setShowAllSpaces] = useState(false);
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [skipPerms, setSkipPerms] = useState(false);
@@ -175,7 +214,7 @@ export function Sidebar({
   const selectedWs: WorkspaceDto | undefined = snapshot.workspaces.find(
     (w) => w.id === snapshot.selected_workspace_id,
   );
-  const enabledAgents = snapshot.agents_config.filter((a) => a.enabled);
+  const enabledAgents = snapshot.launch_agents.filter((a) => a.enabled);
   const quickLaunchAgents = useMemo(
     () => enabledAgents.filter((a) => a.hotkey && a.hotkey.trim().length > 0).slice(0, 4),
     [enabledAgents],
@@ -217,13 +256,24 @@ export function Sidebar({
         // fall through to manual prompt
       }
     }
+    setAddOn(null);
+    setAddError(null);
     setShowAddPrompt((v) => !v);
   };
 
   const handleManualAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualPath.trim()) return;
-    await daemon.cmd("workspace.add", { path: manualPath.trim() });
+    const params = { path: manualPath.trim() };
+    try {
+      await (addOn
+        ? daemon.cmdOn(addOn, "workspace.add", params)
+        : daemon.cmd("workspace.add", params));
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    setAddError(null);
     setManualPath("");
     setShowAddPrompt(false);
   };
@@ -256,6 +306,72 @@ export function Sidebar({
       return { ws, sessions: list };
     })
     .filter((g) => g.sessions.length > 0);
+
+  const renderSpace = (ws: WorkspaceDto) => {
+      const active = ws.id === snapshot.selected_workspace_id;
+      return (
+        <div
+          key={ws.id}
+          onClick={() => onSelectWorkspace(ws.id)}
+          className={`${active ? "" : "wb-hover"} group flex items-center justify-between gap-2 h-[30px] px-2 rounded-[7px] cursor-pointer transition-colors`}
+          style={{
+            backgroundColor: active ? "var(--wb-selection)" : "transparent",
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`text-[12.5px] leading-none truncate ${active ? "font-medium" : "font-normal"}`}
+              style={{ color: active ? "var(--wb-fg)" : "var(--wb-fg-dim)" }}
+            >
+              {ws.name}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {ws.blocked_count > 0 ? (
+              <NeedsYouPill compact />
+            ) : (
+              <>
+                <DiffStatBadge stat={ws.diff_stat} />
+                {ws.is_working && (
+                  <WorkingSpinner size={12} title="Agent working in space" />
+                )}
+              </>
+            )}
+
+            {!ws.global &&
+              (confirmDeleteWs === ws.id ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDeleteWs(null);
+                    void daemon.cmd("workspace.delete", { workspace_id: ws.id });
+                  }}
+                  className="px-1.5 py-0.5 rounded text-[10px] leading-none font-semibold"
+                  style={{ backgroundColor: "var(--wb-danger)", color: "#fff" }}
+                >
+                  Remove?
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDeleteWs(ws.id);
+                    window.setTimeout(() => setConfirmDeleteWs(null), 2500);
+                  }}
+                  className="hidden group-hover:inline-flex items-center justify-center w-5 h-5 rounded hover:opacity-100"
+                  style={{ color: "var(--wb-fg-faint)" }}
+                  title="Remove space"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              ))}
+          </div>
+        </div>
+      );
+  };
 
   return (
     <aside
@@ -314,7 +430,7 @@ export function Sidebar({
             Spaces
           </span>
           <div className="flex items-center gap-0.5">
-            {selectedWs && !selectedWs.global && (
+            {selectedWs && !selectedWs.global && !selectedWs.machine && (
               <button
                 type="button"
                 onClick={() => onOpenCanvas(selectedWs.id)}
@@ -323,6 +439,17 @@ export function Sidebar({
                 title="Repository Map Canvas"
               >
                 <MapIcon className="w-3 h-3" />
+              </button>
+            )}
+            {snapshot.machines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenMacs("projects")}
+                className="wb-hover p-1 rounded-md"
+                style={{ color: "var(--wb-fg-faint)" }}
+                title="Sync projects and copy files between your Macs"
+              >
+                <ArrowLeftRight className="w-3 h-3" />
               </button>
             )}
             <button
@@ -338,12 +465,15 @@ export function Sidebar({
         </div>
 
         {showAddPrompt && (
-          <form onSubmit={(e) => void handleManualAdd(e)} className="px-1.5 pb-2 flex gap-1.5">
+          <form
+            onSubmit={(e) => void handleManualAdd(e)}
+            className="px-1.5 pb-2 flex flex-wrap gap-1.5"
+          >
             <input
               value={manualPath}
               onChange={(e) => setManualPath(e.target.value)}
-              placeholder="/path/to/repo"
-              className="wb-input flex-1 px-2.5 py-1 text-xs rounded-md border outline-none"
+              placeholder={addOn ? `~/path on ${addOn}` : "/path/to/repo"}
+              className="wb-input flex-1 min-w-0 px-2.5 py-1 text-xs rounded-md border outline-none"
               style={{
                 backgroundColor: "var(--wb-bg)",
                 borderColor: "var(--wb-border-strong)",
@@ -358,6 +488,11 @@ export function Sidebar({
             >
               Add
             </button>
+            {addError && (
+              <div className="w-full text-[11px]" style={{ color: "var(--wb-error)" }}>
+                {addError}
+              </div>
+            )}
           </form>
         )}
 
@@ -389,106 +524,105 @@ export function Sidebar({
             </span>
           </button>
 
-          {localExpanded &&
-            snapshot.workspaces.map((ws) => {
-              const active = ws.id === snapshot.selected_workspace_id;
-              return (
+          {localExpanded && snapshot.workspaces.filter((ws) => !ws.machine).map(renderSpace)}
+
+          {/* Your other Macs, each with its own projects */}
+          {snapshot.machines.map((m) => {
+            const expanded = !collapsedMachines.has(m.name);
+            const spaces = snapshot.workspaces.filter((ws) => ws.machine === m.name);
+            const note =
+              m.status === "offline"
+                ? "Can’t reach this Mac"
+                : m.status !== "online"
+                  ? "Connecting…"
+                  : !m.desktop
+                    ? `Update Workbench on ${m.name} to open its projects here`
+                    : !m.open
+                      ? "Opening…"
+                      : null;
+            return (
+              <div
+                key={m.name}
+                data-drop-mac={m.name}
+                className="mt-1.5 space-y-0.5 rounded-md"
+                style={{
+                  boxShadow: dropMac === m.name ? "inset 0 0 0 1px var(--wb-accent)" : undefined,
+                }}
+              >
                 <div
-                  key={ws.id}
-                  onClick={() => onSelectWorkspace(ws.id)}
-                  className={`${active ? "" : "wb-hover"} group flex items-center justify-between gap-2 h-[30px] px-2 rounded-[7px] cursor-pointer transition-colors`}
-                  style={{
-                    backgroundColor: active ? "var(--wb-selection)" : "transparent",
-                  }}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`text-[12.5px] leading-none truncate ${active ? "font-medium" : "font-normal"}`}
-                      style={{ color: active ? "var(--wb-fg)" : "var(--wb-fg-dim)" }}
-                    >
-                      {ws.name}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {ws.blocked_count > 0 ? (
-                      <NeedsYouPill compact />
-                    ) : (
-                      <>
-                        <DiffStatBadge stat={ws.diff_stat} />
-                        {ws.is_working && (
-                          <WorkingSpinner size={12} title="Agent working in space" />
-                        )}
-                      </>
-                    )}
-
-                    {!ws.global &&
-                      (confirmDeleteWs === ws.id ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteWs(null);
-                            void daemon.cmd("workspace.delete", { workspace_id: ws.id });
-                          }}
-                          className="px-1.5 py-0.5 rounded text-[10px] leading-none font-semibold"
-                          style={{ backgroundColor: "var(--wb-danger)", color: "#fff" }}
-                        >
-                          Remove?
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteWs(ws.id);
-                            window.setTimeout(() => setConfirmDeleteWs(null), 2500);
-                          }}
-                          className="hidden group-hover:inline-flex items-center justify-center w-5 h-5 rounded hover:opacity-100"
-                          style={{ color: "var(--wb-fg-faint)" }}
-                          title="Remove space"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      ))}
-                  </div>
-                </div>
-              );
-            })}
-
-          {/* Remote peer Macs (if configured) */}
-          {snapshot.machines.length > 0 && (
-            <div className="pt-2 space-y-0.5">
-              {snapshot.machines.map((m) => (
-                <button
-                  key={m.name}
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="wb-hover w-full flex items-center justify-between px-2 py-1 rounded-md text-[11px]"
+                  className="group w-full flex items-center justify-between px-2 py-1 rounded-md text-[11px]"
                   style={{ color: "var(--wb-fg-faint)" }}
-                  title={m.error ? `${m.name}: ${m.error}` : `Remote Mac: ${m.name}`}
+                  title={m.error ? `${m.name}: ${m.error}` : m.name}
                 >
-                  <span className="inline-flex items-center gap-1.5 truncate">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedMachines((prev) => {
+                        const next = new Set(prev);
+                        if (!next.delete(m.name)) next.add(m.name);
+                        return next;
+                      })
+                    }
+                    className="inline-flex flex-1 items-center gap-1.5 min-w-0 hover:opacity-90"
+                  >
                     <Laptop className="w-3 h-3 opacity-75 shrink-0" />
                     <span className="truncate">{m.name}</span>
-                  </span>
+                  </button>
                   <span className="inline-flex items-center gap-1.5 shrink-0">
-                    {m.agents != null && m.agents > 0 && (
-                      <span className="font-mono text-[10px]">{m.agents}</span>
+                    {m.open && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddOn(m.name);
+                          setAddError(null);
+                          setShowAddPrompt(true);
+                        }}
+                        className="wb-hover hidden group-hover:inline-flex p-0.5 rounded"
+                        title={`Add a project on ${m.name}`}
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
                     )}
+                    {m.blocked > 0 && (!expanded || !m.open) && <NeedsYouPill compact />}
                     <span
                       className="w-1.5 h-1.5 rounded-full"
-                      style={{
-                        backgroundColor: m.online
-                          ? "var(--wb-success)"
-                          : "var(--wb-inactive)",
-                      }}
+                      style={{ backgroundColor: machineColor(m) }}
                     />
+                    {expanded ? (
+                      <ChevronDown className="w-3 h-3 opacity-70" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3 opacity-70" />
+                    )}
                   </span>
-                </button>
-              ))}
-            </div>
-          )}
+                </div>
+                {expanded && note && (
+                  <button
+                    type="button"
+                    onClick={onOpenMachines}
+                    className="wb-hover w-full text-left px-2 py-1 rounded-md text-[11px]"
+                    style={{ color: "var(--wb-fg-faint)" }}
+                  >
+                    {note}
+                  </button>
+                )}
+                {expanded && (
+                  <div className={m.open && !m.live ? "opacity-50" : undefined}>
+                    {spaces.map(renderSpace)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={onOpenMachines}
+            className="wb-hover w-full flex items-center gap-1.5 px-2 py-1 mt-1 rounded-md text-[11px]"
+            style={{ color: "var(--wb-fg-faint)" }}
+          >
+            <Plus className="w-3 h-3 opacity-75" />
+            Add a Mac
+          </button>
         </div>
       </div>
 
@@ -648,6 +782,7 @@ export function Sidebar({
                     style={{ color: "var(--wb-fg-faint)" }}
                   >
                     New in {selectedWs.name}
+                    {selectedWs.machine && ` on ${selectedWs.machine}`}
                   </div>
                   <div className="space-y-0.5">
                     {enabledAgents.map((agent) => {
@@ -745,7 +880,7 @@ export function Sidebar({
                     >
                       <Crown className="w-2.5 h-2.5" /> Mgr
                     </button>
-                    {!selectedWs.global && (
+                    {!selectedWs.global && !selectedWs.machine && (
                       <button
                         type="button"
                         onClick={() => {
@@ -876,6 +1011,7 @@ export function Sidebar({
                       style={{ color: "var(--wb-fg-faint)" }}
                     >
                       {ws.name}
+                      {ws.machine && ` @ ${ws.machine}`}
                     </div>
                   )}
                   {sessions.map((session) => {
@@ -945,6 +1081,18 @@ export function Sidebar({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                onOpenBeside(session.id);
+                              }}
+                              className="wb-hover p-1 rounded"
+                              style={{ color: "var(--wb-fg-dim)" }}
+                              title="Open beside what is on show"
+                            >
+                              <Columns2 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 void daemon.cmd(isPinned ? "session.unpin" : "session.pin", {
                                   session_id: session.id,
                                 });
@@ -990,6 +1138,7 @@ export function Sidebar({
                                       ws.active_worktree_session_id === session.id;
                                     void daemon.cmd("session.worktree_switch", {
                                       session_id: isViewing ? null : session.id,
+                                      workspace_id: ws.id,
                                     });
                                   }}
                                   className="wb-hover p-1 rounded"

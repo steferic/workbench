@@ -43,6 +43,9 @@ const SCREEN_LASTS: Duration = Duration::from_secs(2);
 #[serde(default)]
 pub struct PeerSnapshot {
     pub instance: String,
+    /// Its projects can be opened in this Mac's desktop app (see `tunnel`).
+    /// A Workbench older than that does not say, and cannot.
+    pub desktop: bool,
     pub projects: Vec<ProjectView>,
     pub agents: Vec<AgentView>,
     pub media: Vec<crate::media::View>,
@@ -66,6 +69,22 @@ pub struct Machine {
     pub error: Option<String>,
     /// When a read last succeeded.
     pub seen: Option<Instant>,
+}
+
+impl Machine {
+    pub fn status(&self) -> &'static str {
+        if self.error.is_some()
+            || self
+                .seen
+                .is_some_and(|seen| seen.elapsed() > Duration::from_secs(15))
+        {
+            "offline"
+        } else if self.snapshot.is_some() {
+            "online"
+        } else {
+            "connecting"
+        }
+    }
 }
 
 #[derive(Default)]
@@ -93,35 +112,66 @@ pub fn screen_version() -> u64 {
     SCREEN_VERSION.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Start reading the configured machines. Does nothing with none configured,
-/// or the second time.
+/// Start reading the configured machines. Does nothing the second time.
 pub fn start(configs: &[MachineConfig]) {
-    if configs.is_empty() || PEERS.get().is_some() {
+    if PEERS.get().is_some() {
         return;
     }
-    let peers = Peers {
-        machines: Mutex::new(
-            configs
-                .iter()
-                .map(|config| Machine {
-                    config: config.clone(),
-                    snapshot: None,
-                    error: None,
-                    seen: None,
-                })
-                .collect(),
-        ),
-        ..Default::default()
-    };
-    if PEERS.set(peers).is_err() {
-        return;
+    let _ = PEERS.set(Peers::default());
+    for config in configs {
+        connect(config.clone());
     }
-    std::thread::spawn(poll);
-    std::thread::spawn(poll_screen);
 }
 
+/// Read one more machine, or the same one with a new address or token.
+pub fn connect(config: MachineConfig) {
+    let Some(peers) = PEERS.get() else { return };
+    let Ok(mut machines) = peers.machines.lock() else {
+        return;
+    };
+    if machines.iter().any(|m| m.config == config) {
+        return;
+    }
+    machines.retain(|m| m.config.name != config.name);
+    machines.push(Machine {
+        config: config.clone(),
+        snapshot: None,
+        error: None,
+        seen: None,
+    });
+    drop(machines);
+    static SCREENS: std::sync::Once = std::sync::Once::new();
+    SCREENS.call_once(|| {
+        std::thread::spawn(poll_screen);
+    });
+    // One thread each: a Mac that is asleep takes seconds to give up on, and
+    // must not hold up the others.
+    std::thread::spawn(move || poll(config));
+}
+
+/// Forget a machine. Its thread ends on its next round.
+pub fn disconnect(name: &str) {
+    let Some(peers) = PEERS.get() else { return };
+    if let Ok(mut machines) = peers.machines.lock() {
+        machines.retain(|m| m.config.name != name);
+    }
+    if let Ok(mut details) = peers.details.lock() {
+        details.retain(|(machine, _), _| machine != name);
+    }
+}
+
+/// `None` while no machine is configured.
 pub fn get() -> Option<&'static Peers> {
-    PEERS.get()
+    PEERS
+        .get()
+        .filter(|peers| peers.machines.lock().is_ok_and(|m| !m.is_empty()))
+}
+
+/// Whether a Workbench answers there and takes this token.
+pub fn check(config: &MachineConfig) -> Result<()> {
+    fetch_state(config, None, None)
+        .map(|_| ())
+        .with_context(|| format!("could not connect to {}", config.url))
 }
 
 impl Peers {
@@ -168,7 +218,7 @@ impl Peers {
         let _ = sender.send(((machine.to_string(), agent.to_string()), bytes));
     }
 
-    fn config(&self, machine: &str) -> Option<(MachineConfig, String)> {
+    pub fn config(&self, machine: &str) -> Option<(MachineConfig, String)> {
         let machines = self.machines.lock().ok()?;
         let found = machines.iter().find(|m| m.config.name == machine)?;
         let instance = found
@@ -198,34 +248,29 @@ pub fn project_name(project: &str, machine: &str) -> String {
     format!("{project} @ {machine}")
 }
 
-fn poll() {
-    let Some(peers) = get() else { return };
-    let mut last_list: HashMap<String, Instant> = HashMap::new();
-    let mut tags: HashMap<String, String> = HashMap::new();
+/// Keep one machine's list, and the conversations open from it, current.
+fn poll(config: MachineConfig) {
+    let Some(peers) = PEERS.get() else { return };
+    let mut last_list: Option<Instant> = None;
+    let mut tag: Option<String> = None;
     loop {
-        let configs: Vec<MachineConfig> = peers.machines().into_iter().map(|m| m.config).collect();
-        for config in &configs {
-            if last_list
-                .get(&config.name)
-                .is_some_and(|at| at.elapsed() < LIST_EVERY)
-            {
-                continue;
-            }
-            last_list.insert(config.name.clone(), Instant::now());
-            let tag = tags.get(&config.name).cloned();
-            let result = fetch_state(config, None, tag.as_deref());
+        if last_list.is_none_or(|at| at.elapsed() >= LIST_EVERY) {
+            last_list = Some(Instant::now());
+            let result = fetch_state(&config, None, tag.as_deref());
             let Ok(mut machines) = peers.machines.lock() else {
                 return;
             };
-            let Some(machine) = machines.iter_mut().find(|m| m.config.name == config.name) else {
-                continue;
+            // Removed, or connected again with another address or token,
+            // which has a thread of its own.
+            let Some(machine) = machines.iter_mut().find(|m| m.config == config) else {
+                return;
             };
             match result {
                 Ok(Fetched::Same) => {
                     machine.error = None;
                     machine.seen = Some(Instant::now());
                 }
-                Ok(Fetched::New(mut snapshot, tag)) => {
+                Ok(Fetched::New(mut snapshot, new_tag)) => {
                     if machine
                         .snapshot
                         .as_ref()
@@ -245,36 +290,35 @@ fn poll() {
                     machine.snapshot = Some(snapshot);
                     machine.error = None;
                     machine.seen = Some(Instant::now());
-                    if let Some(tag) = tag {
-                        tags.insert(config.name.clone(), tag);
-                    }
+                    tag = new_tag;
                 }
                 Err(err) => {
                     machine.error = Some(format!("{err:#}"));
-                    tags.remove(&config.name);
+                    tag = None;
                 }
             }
         }
 
-        let wanted: Vec<(String, String)> = peers
+        let wanted: Vec<String> = peers
             .focus
             .lock()
             .map(|mut focus| {
                 focus.retain(|_, at| at.elapsed() < FOCUS_LASTS);
-                focus.keys().cloned().collect()
+                focus
+                    .keys()
+                    .filter(|(machine, _)| machine == &config.name)
+                    .map(|(_, agent)| agent.clone())
+                    .collect()
             })
             .unwrap_or_default();
         if let Ok(mut details) = peers.details.lock() {
-            details.retain(|key, _| wanted.contains(key));
+            details.retain(|(machine, agent), _| machine != &config.name || wanted.contains(agent));
         }
-        for (machine, agent) in wanted {
-            let Some(config) = configs.iter().find(|c| c.name == machine) else {
-                continue;
-            };
-            if let Ok(Fetched::New(snapshot, _)) = fetch_state(config, Some(&agent), None) {
+        for agent in wanted {
+            if let Ok(Fetched::New(snapshot, _)) = fetch_state(&config, Some(&agent), None) {
                 if let Some(found) = snapshot.agents.into_iter().find(|a| a.id == agent) {
                     if let Ok(mut details) = peers.details.lock() {
-                        details.insert((machine, agent), found);
+                        details.insert((config.name.clone(), agent), found);
                     }
                 }
             }
@@ -475,17 +519,7 @@ fn merge_from(peers: &Peers, snapshot: &mut Snapshot, wanted: Option<&str>) {
         let name = &machine.config.name;
         snapshot.machines.push(MachineView {
             name: name.clone(),
-            status: if machine.error.is_some()
-                || machine
-                    .seen
-                    .is_some_and(|seen| seen.elapsed() > Duration::from_secs(15))
-            {
-                "offline"
-            } else if machine.snapshot.is_some() {
-                "online"
-            } else {
-                "connecting"
-            },
+            status: machine.status(),
             instance: machine
                 .snapshot
                 .as_ref()
@@ -651,11 +685,50 @@ pub fn request(
     headers: &[(String, String)],
     body: Option<&[u8]>,
 ) -> Result<Response> {
+    request_within(base, method, path, headers, body, Duration::from_secs(15))
+}
+
+/// `request`, for an answer that takes the other Mac longer to have.
+pub fn request_within(
+    base: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    wait: Duration,
+) -> Result<Response> {
     let body = body.unwrap_or_default();
     let length = (method != "GET").then_some(body.len() as u64);
-    let mut stream = open(base, method, path, headers, length, Duration::from_secs(15))?;
+    let mut stream = open(base, method, path, headers, length, wait)?;
     stream.write_all(body)?;
     read_response(stream)
+}
+
+/// A GET whose body is read as it comes. Refused unless the answer is 200
+/// with exactly `length` bytes to follow.
+pub fn download(base: &str, path: &str, length: u64) -> Result<impl Read + Send> {
+    let mut stream = open(base, "GET", path, &[], None, Duration::from_secs(60))?;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        if head.len() > 16 * 1024 || stream.read(&mut byte)? == 0 {
+            bail!("the answer broke off");
+        }
+        head.push(byte[0]);
+    }
+    let response = parse_response(&head)?;
+    if response.status != 200 {
+        let mut reason = String::new();
+        let _ = stream.take(4096).read_to_string(&mut reason);
+        bail!("{}", reason.trim());
+    }
+    let promised = response
+        .header("Content-Length")
+        .and_then(|n| n.parse::<u64>().ok());
+    if promised != Some(length) {
+        bail!("the file changed while it was copied");
+    }
+    Ok(stream.take(length))
 }
 
 /// A POST whose body is copied from `body` as it is sent, so a file of

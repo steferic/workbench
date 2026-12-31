@@ -4,7 +4,7 @@
 
 use crate::comms::{self, Directory, InboxMessage, Reply};
 use crate::resolve::Scope;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -1008,11 +1008,7 @@ pub fn cmd_machines(json_out: bool) -> Result<()> {
     use crate::remote::transfer;
     let machines = crate::config::user_config::load_user_config().machines;
     if machines.is_empty() && !json_out {
-        println!("No other Macs are configured. Add an entry to user_config.toml:");
-        println!("  [[machines]]");
-        println!("  name = \"mbp6\"");
-        println!("  url = \"http://<its tailscale address>:<its port>\"");
-        println!("  token = \"<its remote_token>\"");
+        println!("No other Macs are connected. Press Add a Mac in the Workbench app's sidebar.");
         return Ok(());
     }
     let mut rows = Vec::new();
@@ -1074,7 +1070,204 @@ pub fn cmd_machines(json_out: bool) -> Result<()> {
         println!("{}", serde_json::Value::Array(rows));
     } else {
         println!("\nsend files: workbench send <machine> <files…> [--to <agent>]");
+        println!("copy either way: workbench copy <machine>:<path> .");
         println!("ask an agent there: workbench ask <machine>~<agent> \"…\" --wait");
+    }
+    Ok(())
+}
+
+/// Run a copy with a line on the terminal that says how far it is.
+fn with_progress<T>(
+    run: impl FnOnce(&mut dyn FnMut(crate::remote::transfer::Progress)) -> Result<T>,
+) -> Result<T> {
+    use crate::remote::transfer::human_bytes;
+    use std::io::{IsTerminal, Write};
+    let live = std::io::stderr().is_terminal();
+    let mut shown: Option<Instant> = None;
+    let done = run(&mut |p| {
+        let due = shown.is_none_or(|at| at.elapsed() >= Duration::from_millis(250));
+        if live && (due || p.sent == p.total) {
+            shown = Some(Instant::now());
+            eprint!(
+                "\r\x1b[2K{}  {} of {}",
+                p.name,
+                human_bytes(p.sent),
+                human_bytes(p.total)
+            );
+            let _ = std::io::stderr().flush();
+        }
+    });
+    if live {
+        eprint!("\r\x1b[2K");
+    }
+    done
+}
+
+/// `mbp6:~/x` → `("mbp6", "~/x")`; a path on this Mac has an empty name.
+fn place<'a>(text: &'a str, machines: &[String]) -> (&'a str, &'a str) {
+    match text.split_once(':') {
+        Some((name, path)) if machines.iter().any(|m| m == name) => (name, path),
+        _ => ("", text),
+    }
+}
+
+/// `workbench copy`: files and folders between any two Macs.
+pub fn cmd_copy(paths: &[String]) -> Result<()> {
+    use crate::remote::transfer::{human_bytes, Copying};
+    let machines: Vec<String> = crate::config::user_config::load_user_config()
+        .machines
+        .into_iter()
+        .map(|m| m.name)
+        .collect();
+    let (target, sources) = paths.split_last().context("copy what, and where to?")?;
+    let (to, into) = place(target, &machines);
+    let from = place(&sources[0], &machines).0;
+    if sources.iter().any(|s| place(s, &machines).0 != from) {
+        bail!("copy from one Mac at a time");
+    }
+    if from == to {
+        // Most likely a name that is not connected, which reads as a path.
+        bail!(
+            "name another Mac, as in `mbp6:~/file`. Connected: {}",
+            if machines.is_empty() {
+                "none".to_string()
+            } else {
+                machines.join(", ")
+            }
+        );
+    }
+    if !to.is_empty() && !into.is_empty() {
+        bail!("files land in the Workbench Inbox on {to}; write just `{to}:`");
+    }
+    let here = std::env::current_dir()?;
+    let sources: Vec<String> = sources
+        .iter()
+        .map(|source| match place(source, &machines) {
+            ("", path) if !path.starts_with('~') => here.join(path).to_string_lossy().into_owned(),
+            (_, path) => path.to_string(),
+        })
+        .collect();
+    let into = if to.is_empty() {
+        let folder = match into {
+            path if path.starts_with('~') => crate::remote::share::expand(path)?,
+            path => here.join(path),
+        };
+        if !folder.is_dir() {
+            bail!("{} is not a folder", folder.display());
+        }
+        Some(folder.canonicalize()?)
+    } else {
+        None
+    };
+    let copying = Copying {
+        from,
+        paths: &sources,
+        to,
+        into: into.as_deref(),
+        stop: &Default::default(),
+    };
+    let sent = with_progress(|progress| copying.run(progress))?;
+    println!(
+        "copied {} ({}) to {}{}",
+        crate::repos::count(sent.paths.len(), "file"),
+        human_bytes(sent.bytes),
+        if to.is_empty() {
+            String::new()
+        } else {
+            format!("{to}:")
+        },
+        match sent.paths.as_slice() {
+            [one] => one,
+            _ => &sent.folder,
+        }
+    );
+    Ok(())
+}
+
+/// `workbench sync`: the same projects on all your Macs, through GitHub.
+pub fn cmd_sync(names: &[String], all: bool, status: bool, make_main: bool) -> Result<()> {
+    use crate::remote::sync;
+    if make_main {
+        if crate::daemon::running_info().is_some() {
+            let wait = Duration::from_secs(10);
+            crate::daemon::call_daemon_cmd("repos.make_main", serde_json::json!({}), wait)
+                .context("Workbench needs a restart to know this")?;
+        } else {
+            let mut config = crate::config::user_config::load_user_config();
+            config.sync_main_since = chrono::Utc::now().timestamp().max(1) as u64;
+            crate::config::user_config::save_user_config(&config)?;
+        }
+        println!("this is the main Mac now; the others follow its projects");
+        return Ok(());
+    }
+    let seen = sync::overview(status);
+    let called = |mac: &str| match mac {
+        "" => "this Mac".to_string(),
+        name => name.to_string(),
+    };
+    for mac in &seen.macs {
+        if let Some(error) = &mac.error {
+            eprintln!("{}: {error}", called(&mac.name));
+        }
+    }
+    let here = std::env::current_dir()?.canonicalize()?;
+    let is_here = |project: &sync::Project| {
+        project.copies.iter().any(|copy| {
+            let repo = copy.repo.as_ref().filter(|_| copy.mac.is_empty());
+            repo.is_some_and(|repo| here.starts_with(&repo.path))
+        })
+    };
+    for name in names {
+        if !seen.projects.iter().any(|p| p.name == *name) {
+            bail!("no project {name} that is on GitHub and open in Workbench");
+        }
+    }
+    let inside = seen.projects.iter().any(is_here);
+    let everything = all || (status && names.is_empty() && !inside);
+    let chosen: Vec<&sync::Project> = seen
+        .projects
+        .iter()
+        .filter(|p| match names {
+            _ if everything => true,
+            [] => is_here(p),
+            names => names.contains(&p.name),
+        })
+        .collect();
+    if chosen.is_empty() {
+        bail!("name a project, or use --all");
+    }
+    if !status && !seen.macs.iter().any(|m| m.main) {
+        bail!("no main Mac yet: run `workbench sync --make-main` on the one the others follow");
+    }
+    let mut stuck = false;
+    for project in chosen {
+        println!("{}", project.name);
+        if status {
+            for copy in &project.copies {
+                println!("  {:<10} {}", called(&copy.mac), copy.text);
+            }
+            continue;
+        }
+        match sync::sync_project(project) {
+            Ok(steps) => {
+                for step in steps {
+                    stuck |= step.outcome.result == "blocked";
+                    let mark = if step.outcome.result == "blocked" {
+                        "left alone: "
+                    } else {
+                        ""
+                    };
+                    println!("  {:<10} {mark}{}", called(&step.mac), step.outcome.text);
+                }
+            }
+            Err(err) => {
+                stuck = true;
+                println!("  {err:#}");
+            }
+        }
+    }
+    if stuck {
+        std::process::exit(1);
     }
     Ok(())
 }
@@ -1087,31 +1280,13 @@ pub fn cmd_send(
     note: Option<&str>,
 ) -> Result<()> {
     use crate::remote::transfer::{self, human_bytes};
-    use std::io::{IsTerminal, Write};
     let remote = transfer::connect(machine)?;
     // Find the agent before the upload, so a wrong name costs nothing.
     let agent = match to {
         Some(query) => Some(remote.agent(query)?.id.clone()),
         None => None,
     };
-    let live = std::io::stderr().is_terminal();
-    let mut shown: Option<Instant> = None;
-    let sent = remote.send_files(paths, &mut |p| {
-        let due = shown.is_none_or(|at| at.elapsed() >= Duration::from_millis(250));
-        if live && (due || p.sent == p.total) {
-            shown = Some(Instant::now());
-            eprint!(
-                "\r\x1b[2K{}  {} of {}",
-                p.name,
-                human_bytes(p.sent),
-                human_bytes(p.total)
-            );
-            let _ = std::io::stderr().flush();
-        }
-    })?;
-    if live {
-        eprint!("\r\x1b[2K");
-    }
+    let sent = with_progress(|progress| remote.send_files(paths, progress))?;
     let count = sent.paths.len();
     println!(
         "sent {count} file{} ({}) to {machine}: {}",

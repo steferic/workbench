@@ -1,4 +1,12 @@
-import type { DaemonConnectionInfo, DaemonEvent, DesktopSnapshot } from "../types";
+import type {
+  AgentConfigDto,
+  DaemonConnectionInfo,
+  DaemonEvent,
+  DesktopSnapshot,
+  MediaDto,
+  SessionDto,
+  WorkspaceDto,
+} from "../types";
 
 const TAG_PTY_INPUT = 0x01;
 const TAG_PTY_OUTPUT = 0x02;
@@ -29,7 +37,15 @@ type SnapshotListener = (snap: DesktopSnapshot) => void;
 type EventListener = (ev: DaemonEvent) => void;
 type StatusListener = (connected: boolean, error: string | null) => void;
 
+/** One WebSocket to a daemon: this Mac's, or through it another Mac's. */
 export class DaemonClient {
+  constructor(
+    private readonly resolveInfo: () => Promise<DaemonConnectionInfo>,
+    private readonly path = "/ws",
+    private readonly maxRetryMs = 1500,
+  ) {}
+
+  private retryMs = 1000;
   private ws: WebSocket | null = null;
   private connectSeq = 0;
   private info: DaemonConnectionInfo | null = null;
@@ -48,12 +64,6 @@ export class DaemonClient {
 
   getConnectionInfo(): DaemonConnectionInfo | null {
     return this.info;
-  }
-
-  mediaUrl(relativePath: string): string {
-    if (!this.info) return relativePath;
-    const sep = relativePath.includes("?") ? "&" : "?";
-    return `http://127.0.0.1:${this.info.port}${relativePath}${sep}token=${encodeURIComponent(this.info.token)}`;
   }
 
   async connect(): Promise<void> {
@@ -150,9 +160,18 @@ export class DaemonClient {
     await this.cmd("pty.paste", { session_id: sessionId, text });
   }
 
-  resizePty(sessionId: string, rows: number, cols: number): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    void this.cmd("pty.resize", { session_id: sessionId, rows, cols }).catch(() => {});
+  /** True when it had another size: another window was showing it. */
+  async resizePty(sessionId: string, rows: number, cols: number): Promise<boolean> {
+    try {
+      const res = await this.cmd<{ changed?: boolean }>("pty.resize", {
+        session_id: sessionId,
+        rows,
+        cols,
+      });
+      return res.changed ?? false;
+    } catch {
+      return false;
+    }
   }
 
   async cmd<T = unknown>(
@@ -178,23 +197,6 @@ export class DaemonClient {
     }
   }
 
-  private async resolveConnectionInfo(): Promise<DaemonConnectionInfo> {
-    if (isTauriEnv()) {
-      const { invoke } = await import("@tauri-apps/api/core");
-      return await invoke<DaemonConnectionInfo>("ensure_daemon");
-    }
-    // Browser dev fallback: read ?port=...&token=... from URL
-    const sp = new URLSearchParams(window.location.search);
-    const port = Number(sp.get("port") || "0");
-    const token = sp.get("token") || "";
-    if (!port || !token) {
-      throw new Error(
-        "Running outside Tauri: pass ?port=<port>&token=<token> from daemon.json",
-      );
-    }
-    return { pid: 0, port, token, version: "dev" };
-  }
-
   private async attemptConnect(): Promise<void> {
     if (this.disposed) return;
     const seq = ++this.connectSeq;
@@ -208,10 +210,10 @@ export class DaemonClient {
     this.ws = null;
 
     try {
-      const info = await this.resolveConnectionInfo();
+      const info = await this.resolveInfo();
       if (this.disposed || seq !== this.connectSeq) return;
       this.info = info;
-      const url = `ws://127.0.0.1:${info.port}/ws?token=${encodeURIComponent(info.token)}`;
+      const url = `ws://127.0.0.1:${info.port}${this.path}?token=${encodeURIComponent(info.token)}`;
       const ws = new WebSocket(url);
       ws.binaryType = "arraybuffer";
       this.ws = ws;
@@ -249,6 +251,9 @@ export class DaemonClient {
           try {
             const msg = JSON.parse(ev.data);
             if (msg.type === "snapshot" && msg.state) {
+              // Not on open: a connection to a Mac that is asleep opens here
+              // and closes again when that Mac does not answer.
+              this.retryMs = 1000;
               this.latestSnapshot = msg.state as DesktopSnapshot;
               for (const fn of this.snapshotListeners) {
                 fn(this.latestSnapshot);
@@ -286,23 +291,303 @@ export class DaemonClient {
         }
         this.pending.clear();
         this.emitStatus(false, "Reconnecting to workbench daemon...");
-        if (!this.disposed && seq === this.connectSeq) {
-          this.reconnectTimer = window.setTimeout(() => {
-            void this.attemptConnect();
-          }, 1000);
-        }
+        this.retry(seq);
       };
     } catch (err) {
       if (this.disposed || seq !== this.connectSeq) return;
       const msg = err instanceof Error ? err.message : String(err);
       this.emitStatus(false, msg);
-      if (!this.disposed) {
-        this.reconnectTimer = window.setTimeout(() => {
-          void this.attemptConnect();
-        }, 1500);
-      }
+      this.retry(seq);
     }
+  }
+
+  /** Try again soon, then less often while it stays away. */
+  private retry(seq: number): void {
+    if (this.disposed || seq !== this.connectSeq) return;
+    this.reconnectTimer = window.setTimeout(() => {
+      void this.attemptConnect();
+    }, this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, this.maxRetryMs);
   }
 }
 
-export const daemon = new DaemonClient();
+async function localConnectionInfo(): Promise<DaemonConnectionInfo> {
+  if (isTauriEnv()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<DaemonConnectionInfo>("ensure_daemon");
+  }
+  // Browser dev fallback: read ?port=...&token=... from URL
+  const sp = new URLSearchParams(window.location.search);
+  const port = Number(sp.get("port") || "0");
+  const token = sp.get("token") || "";
+  if (!port || !token) {
+    throw new Error("Running outside Tauri: pass ?port=<port>&token=<token> from daemon.json");
+  }
+  return { pid: 0, port, token, version: "dev" };
+}
+
+/** What another Mac's daemon sends: its projects, without its settings. */
+interface MachineSnapshot {
+  workspaces: WorkspaceDto[];
+  sessions: Record<string, SessionDto[]>;
+  media: MediaDto[];
+  agents_config: AgentConfigDto[];
+}
+
+interface Link {
+  client: DaemonClient;
+  snapshot: MachineSnapshot | null;
+  /** Ids of its projects and sessions, to know which commands are for it. */
+  ids: Set<string>;
+  /** Sessions made from here, which a snapshot already on its way misses. */
+  created: Set<string>;
+  /** Heard from since it last connected; its terminals take input. */
+  live: boolean;
+}
+
+/**
+ * This Mac's daemon and every connected Mac's as one: one snapshot with all
+ * the projects, and commands and terminals that go to the Mac they belong to.
+ * The rest of the app only sees that some projects have a `machine`.
+ */
+export class Workbench {
+  private readonly local = new DaemonClient(localConnectionInfo);
+  private localSnapshot: DesktopSnapshot | null = null;
+  private links = new Map<string, Link>();
+  private snapshotListeners = new Set<SnapshotListener>();
+  private latest: DesktopSnapshot | null = null;
+  /**
+   * The project of another Mac on show. Kept here, not in any daemon: neither
+   * Mac's own window should jump because this one looks at something else.
+   */
+  private remote: {
+    workspaceId: string;
+    sessionId: string | null;
+    /** What this Mac had selected, to notice when it selects something new. */
+    localWorkspaceId: string | null;
+  } | null = null;
+
+  constructor() {
+    this.local.onSnapshot((snapshot) => {
+      this.localSnapshot = snapshot;
+      if (this.remote && snapshot.selected_workspace_id !== this.remote.localWorkspaceId) {
+        this.remote = null;
+      }
+      this.syncLinks(snapshot);
+      this.publish();
+    });
+  }
+
+  connect(): Promise<void> {
+    return this.local.connect();
+  }
+
+  dispose(): void {
+    for (const link of this.links.values()) link.client.dispose();
+    this.links.clear();
+    this.local.dispose();
+  }
+
+  onSnapshot(fn: SnapshotListener): () => void {
+    this.snapshotListeners.add(fn);
+    if (this.latest) fn(this.latest);
+    return () => this.snapshotListeners.delete(fn);
+  }
+
+  onEvent(fn: EventListener): () => void {
+    return this.local.onEvent(fn);
+  }
+
+  onStatus(fn: StatusListener): () => void {
+    return this.local.onStatus(fn);
+  }
+
+  mediaUrl(relativePath: string): string {
+    const info = this.local.getConnectionInfo();
+    if (!info) return relativePath;
+    const sep = relativePath.includes("?") ? "&" : "?";
+    return `http://127.0.0.1:${info.port}${relativePath}${sep}token=${encodeURIComponent(info.token)}`;
+  }
+
+  subscribePty(sessionId: string, fn: PtyListener): () => void {
+    return this.clientFor(sessionId).subscribePty(sessionId, fn);
+  }
+
+  sendPtyInput(sessionId: string, textOrBytes: string | Uint8Array): void {
+    this.clientFor(sessionId).sendPtyInput(sessionId, textOrBytes);
+  }
+
+  pastePty(sessionId: string, text: string): Promise<void> {
+    return this.clientFor(sessionId).pastePty(sessionId, text);
+  }
+
+  resizePty(sessionId: string, rows: number, cols: number): Promise<boolean> {
+    return this.clientFor(sessionId).resizePty(sessionId, rows, cols);
+  }
+
+  /** Send a fresh picture of a terminal to everything showing it. */
+  refreshPty(sessionId: string): void {
+    void this.clientFor(sessionId)
+      .cmd("pty.subscribe", { session_id: sessionId })
+      .catch(() => {});
+  }
+
+  async cmd<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const id = params.session_id ?? params.workspace_id;
+    const owner = typeof id === "string" ? this.ownerOf(id) : null;
+    if (!owner) {
+      if ((method === "workspace.select" || method === "session.activate") && this.remote) {
+        this.remote = null;
+        this.publish();
+      }
+      return this.local.cmd<T>(method, params);
+    }
+    const [machine, link] = owner;
+    if (method === "workspace.select" || method === "session.activate") {
+      this.show(link, id as string);
+      return { [method === "workspace.select" ? "workspace_id" : "session_id"]: id } as T;
+    }
+    const result = await link.client.cmd<T>(method, params);
+    if (method === "session.create" || method === "session.create_terminal") {
+      const created = (result as { session_id?: string | null } | null)?.session_id;
+      if (created) {
+        link.created.add(created);
+        if (this.remote && this.remote.workspaceId === params.workspace_id) {
+          this.remote.sessionId = created;
+          this.publish();
+        }
+      }
+    } else if (method === "session.thread") {
+      const thread = result as { media?: MediaDto[] } | null;
+      if (thread?.media) thread.media = thread.media.map((m) => remoteMedia(m, machine));
+    }
+    return result;
+  }
+
+  /** A command for a Mac as a whole, such as adding a project there. */
+  cmdOn<T = unknown>(
+    machine: string,
+    method: string,
+    params: Record<string, unknown> = {},
+  ): Promise<T> {
+    const link = this.links.get(machine);
+    if (!link) return Promise.reject(new Error(`${machine} is not connected`));
+    return link.client.cmd<T>(method, params);
+  }
+
+  private ownerOf(id: string): [string, Link] | null {
+    for (const [name, link] of this.links) {
+      if (link.ids.has(id) || link.created.has(id)) return [name, link];
+    }
+    return null;
+  }
+
+  private clientFor(sessionId: string): DaemonClient {
+    return this.ownerOf(sessionId)?.[1].client ?? this.local;
+  }
+
+  private show(link: Link, id: string): void {
+    const sessions = link.snapshot?.sessions ?? {};
+    const ofSession = Object.keys(sessions).find((ws) => sessions[ws].some((s) => s.id === id));
+    const workspaceId = ofSession ?? id;
+    const same = this.remote?.workspaceId === workspaceId;
+    this.remote = {
+      workspaceId,
+      sessionId: ofSession ? id : same ? (this.remote?.sessionId ?? null) : null,
+      localWorkspaceId: this.localSnapshot?.selected_workspace_id ?? null,
+    };
+    this.publish();
+  }
+
+  /** Connect to each Mac that can be opened here, and leave removed ones. */
+  private syncLinks(snapshot: DesktopSnapshot): void {
+    const names = new Set(snapshot.machines.map((m) => m.name));
+    for (const [name, link] of this.links) {
+      if (!names.has(name)) {
+        link.client.dispose();
+        this.links.delete(name);
+      }
+    }
+    for (const machine of snapshot.machines) {
+      if (!machine.desktop || this.links.has(machine.name)) continue;
+      const client = new DaemonClient(
+        async () => {
+          const info = this.local.getConnectionInfo();
+          if (!info) throw new Error("Daemon not connected");
+          return info;
+        },
+        `/machine/${encodeURIComponent(machine.name)}/ws`,
+        10_000,
+      );
+      const link: Link = { client, snapshot: null, ids: new Set(), created: new Set(), live: false };
+      this.links.set(machine.name, link);
+      client.onSnapshot((raw) => {
+        const received = raw as unknown as MachineSnapshot;
+        link.snapshot = received;
+        link.live = true;
+        link.ids = new Set(received.workspaces.map((w) => w.id));
+        for (const list of Object.values(received.sessions)) {
+          for (const session of list) link.ids.add(session.id);
+        }
+        this.publish();
+      });
+      client.onStatus((connected) => {
+        if (connected || !link.live) return;
+        link.live = false;
+        this.publish();
+      });
+      void client.connect();
+    }
+  }
+
+  private publish(): void {
+    const local = this.localSnapshot;
+    if (!local) return;
+    const workspaces = [...local.workspaces];
+    const sessions = { ...local.sessions };
+    const media = [...local.media];
+    let launchAgents = local.agents_config;
+    for (const [machine, { snapshot }] of this.links) {
+      if (!snapshot) continue;
+      for (const ws of snapshot.workspaces) {
+        workspaces.push({ ...ws, machine });
+        sessions[ws.id] = (snapshot.sessions[ws.id] ?? []).map((s) => ({ ...s, machine }));
+        if (ws.id === this.remote?.workspaceId) launchAgents = snapshot.agents_config;
+      }
+      media.push(...snapshot.media.map((m) => remoteMedia(m, machine)));
+    }
+    // Its Mac was removed, or the project was closed there.
+    if (this.remote && !workspaces.some((w) => w.id === this.remote?.workspaceId)) {
+      this.remote = null;
+    }
+    this.latest = {
+      ...local,
+      workspaces,
+      sessions,
+      media,
+      launch_agents: launchAgents,
+      machines: local.machines.map((m) => ({
+        ...m,
+        open: Boolean(this.links.get(m.name)?.snapshot),
+        live: this.links.get(m.name)?.live ?? false,
+      })),
+      ...(this.remote && {
+        selected_workspace_id: this.remote.workspaceId,
+        active_session_id: this.remote.sessionId,
+      }),
+    };
+    for (const fn of this.snapshotListeners) fn(this.latest);
+  }
+}
+
+/** A preview from another Mac, loaded through this Mac's daemon. */
+function remoteMedia(item: MediaDto, machine: string): MediaDto {
+  const base = `/machine/${encodeURIComponent(machine)}/media/${encodeURIComponent(item.id)}`;
+  return {
+    ...item,
+    url: `${base}/file`,
+    poster_url: item.poster_url ? `${base}/poster` : null,
+  };
+}
+
+export const daemon = new Workbench();

@@ -45,7 +45,9 @@ import { DeskView } from "./components/DeskView";
 import { JobsModal } from "./components/JobsModal";
 import { ParallelModal } from "./components/ParallelModal";
 import { MediaOverlay } from "./components/MediaOverlay";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
+import { PairRequestDialog } from "./components/Machines";
+import { MacsWindow, type FileDrop, type MacsTab } from "./components/MacsWindow";
 import { PreviewPane } from "./components/PreviewPane";
 import { AgentStatusBadge, DiffStatBadge, ProviderIcon } from "./components/Icons";
 
@@ -152,6 +154,17 @@ export function App() {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [parallelOpen, setParallelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("themes");
+  const [macsTab, setMacsTab] = useState<MacsTab | null>(null);
+  const [fileDrop, setFileDrop] = useState<FileDrop | null>(null);
+  const openMacs = useCallback((tab: MacsTab) => {
+    setFileDrop(null);
+    setMacsTab(tab);
+  }, []);
+  const openSettings = useCallback((tab: SettingsTab = "themes") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [canvasUrl, setCanvasUrl] = useState<string | null>(null);
   const [mediaId, setMediaId] = useState<string | null>(null);
@@ -394,6 +407,33 @@ export function App() {
     [wsSessions],
   );
 
+  // Every session on every connected Mac: a pane can show one from another
+  // project, opened beside this project's own.
+  const allSessionsById = useMemo(() => {
+    const all = new Map<string, SessionDto>();
+    for (const list of Object.values(snapshot?.sessions ?? {})) {
+      for (const s of list) all.set(s.id, s);
+    }
+    return all;
+  }, [snapshot]);
+  const allSessionsRef = useRef(allSessionsById);
+  allSessionsRef.current = allSessionsById;
+  const selectedWsIdRef = useRef<string | null>(null);
+  selectedWsIdRef.current = selectedWs?.id ?? null;
+
+  /**
+   * Tell the daemon which session you are in. Activating one from another
+   * project would take the whole window there, so a pane opened beside this
+   * project's own only gets the focus.
+   */
+  const activateInProject = useCallback((sessionId: string) => {
+    const session = allSessionsRef.current.get(sessionId);
+    if (session && session.workspace_id !== selectedWsIdRef.current) return;
+    prevActiveSessionRef.current = sessionId;
+    pendingActivateRef.current = { sessionId, until: Date.now() + 1500 };
+    void daemon.cmd("session.activate", { session_id: sessionId });
+  }, []);
+
   const fallbackSessionId = useMemo<string | null>(() => {
     if (activeSession && sessionsById.has(activeSession.id)) {
       return activeSession.id;
@@ -402,8 +442,8 @@ export function App() {
   }, [activeSession, sessionsById, wsSessions]);
 
   const currentLayout = useMemo<LayoutNode | null>(() => {
-    if (!selectedWs || wsSessions.length === 0) return null;
-    const validIds = new Set(wsSessions.map((s) => s.id));
+    if (!selectedWs) return null;
+    const validIds = new Set(allSessionsById.keys());
     const now = Date.now();
     for (const [id, until] of pendingPaneSessionsRef.current) {
       if (validIds.has(id) || until < now) pendingPaneSessionsRef.current.delete(id);
@@ -411,14 +451,24 @@ export function App() {
     }
     const saved = layoutsByWs[selectedWs.id];
     if (saved) {
-      return reconcileLayout(saved, validIds, fallbackSessionId);
+      const awaited = new Set(
+        (snapshot?.machines ?? []).filter((m) => !m.open).map((m) => m.name),
+      );
+      return reconcileLayout(saved, validIds, fallbackSessionId, awaited);
     }
     if (!fallbackSessionId) return null;
     const initialPinned = snapshot?.split_view_enabled
       ? selectedWs.pinned_terminal_ids.filter((id) => validIds.has(id))
       : [];
     return buildDefaultLayout(fallbackSessionId, initialPinned);
-  }, [selectedWs, wsSessions, layoutsByWs, fallbackSessionId, snapshot?.split_view_enabled]);
+  }, [
+    selectedWs,
+    allSessionsById,
+    layoutsByWs,
+    fallbackSessionId,
+    snapshot?.machines,
+    snapshot?.split_view_enabled,
+  ]);
 
   const currentLayoutRef = useRef<LayoutNode | null>(null);
   currentLayoutRef.current = currentLayout;
@@ -446,8 +496,8 @@ export function App() {
   const focusedSession = useMemo<SessionDto | undefined>(() => {
     if (!currentLayout || !effectiveFocusedPaneId) return activeSession;
     const pane = findPaneById(currentLayout, effectiveFocusedPaneId);
-    return (pane && sessionsById.get(pane.sessionId)) || activeSession;
-  }, [currentLayout, effectiveFocusedPaneId, sessionsById, activeSession]);
+    return (pane && allSessionsById.get(pane.sessionId)) || activeSession;
+  }, [currentLayout, effectiveFocusedPaneId, allSessionsById, activeSession]);
 
   const pickTargetPaneForSession = useCallback(
     (
@@ -611,7 +661,7 @@ export function App() {
         const targetList = snapshot.sessions[targetWsId] ?? [];
         const targetMap = new Map(targetList.map((s) => [s.id, s]));
         if (targetMap.has(sessionId)) {
-          const validIds = new Set(targetList.map((s) => s.id));
+          const validIds = new Set(allSessionsRef.current.keys());
           const saved = layoutsByWs[targetWsId];
           const baseTree = saved
             ? reconcileLayout(saved, validIds, sessionId)
@@ -643,13 +693,45 @@ export function App() {
   const handleFocusPane = useCallback((paneId: string, sessionId: string) => {
     setFocusArea("pane");
     setFocusedPaneId(paneId);
-    prevActiveSessionRef.current = sessionId;
-    pendingActivateRef.current = {
-      sessionId,
-      until: Date.now() + 1500,
-    };
-    void daemon.cmd("session.activate", { session_id: sessionId });
-  }, []);
+    activateInProject(sessionId);
+  }, [activateInProject]);
+
+  /** Open a session from any project, on any Mac, next to what is on show. */
+  const handleOpenBeside = useCallback(
+    (sessionId: string) => {
+      if (!selectedWs) return;
+      setDeskOpen(false);
+      setCanvasUrl(null);
+      setFocusArea("pane");
+      const machine = allSessionsRef.current.get(sessionId)?.machine;
+      const existing = currentLayoutRef.current;
+      const already = existing && findPaneBySession(existing, sessionId);
+      if (already) {
+        setFocusedPaneId(already.id);
+        return;
+      }
+      if (!existing) {
+        const single = { ...createSinglePane(sessionId), ...(machine && { machine }) };
+        setFocusedPaneId(single.id);
+        setLayoutsByWs((prev) => ({ ...prev, [selectedWs.id]: single }));
+        return;
+      }
+      const targetId =
+        (focusedPaneRef.current && findPaneById(existing, focusedPaneRef.current)?.id) ||
+        findFirstPane(existing).id;
+      const { tree, newPaneId } = splitPane(
+        existing,
+        targetId,
+        "horizontal",
+        sessionId,
+        0.5,
+        machine,
+      );
+      setFocusedPaneId(newPaneId);
+      setLayoutsByWs((prev) => ({ ...prev, [selectedWs.id]: tree }));
+    },
+    [selectedWs],
+  );
 
   const handleSplitPane = useCallback(
     async (targetPaneId: string | null, direction: SplitDirection) => {
@@ -706,12 +788,12 @@ export function App() {
         if (focusedPaneRef.current === paneId) {
           const nextFocus = findFirstPane(next);
           setFocusedPaneId(nextFocus.id);
-          void daemon.cmd("session.activate", { session_id: nextFocus.sessionId });
+          activateInProject(nextFocus.sessionId);
         }
         return { ...prev, [selectedWs.id]: next };
       });
     },
-    [selectedWs],
+    [selectedWs, activateInProject],
   );
 
   const handleResizeSplit = useCallback(
@@ -878,7 +960,7 @@ export function App() {
 
   const paneCount = countPanes(currentLayout);
   const mainSession = focusedSession;
-  const enabledAgents = snapshot.agents_config.filter((a) => a.enabled);
+  const enabledAgents = snapshot.launch_agents.filter((a) => a.enabled);
   const deskCount = snapshot.desk.length;
   const isSinglePane =
     !deskOpen && !canvasUrl && paneCount <= 1 && !previewOpen && Boolean(mainSession);
@@ -916,7 +998,14 @@ export function App() {
             onOpenPalette={() => setPaletteOpen(true)}
             onToggleDesk={() => setDeskOpen((v) => !v)}
             onOpenJobs={() => setJobsOpen(true)}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => openSettings()}
+            onOpenMachines={() => openSettings("machines")}
+            onOpenMacs={openMacs}
+            onDropOnMac={(mac, paths) => {
+              setFileDrop({ mac, paths });
+              setMacsTab("files");
+            }}
+            onOpenBeside={handleOpenBeside}
             onOpenParallel={() => setParallelOpen(true)}
             onOpenCanvas={(wsId) => void handleOpenCanvas(wsId)}
             onOpenPreview={(url) => {
@@ -1038,6 +1127,7 @@ export function App() {
                       style={{ color: "var(--wb-fg-faint)" }}
                     >
                       New in {selectedWs.name}
+                      {selectedWs.machine && ` on ${selectedWs.machine}`}
                     </div>
                     {enabledAgents.map((agent) => (
                       <button
@@ -1076,7 +1166,7 @@ export function App() {
                       <ProviderIcon isTerminal size={14} />
                       <span>Terminal</span>
                     </button>
-                    {!selectedWs.global && (
+                    {!selectedWs.global && !selectedWs.machine && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1300,8 +1390,11 @@ export function App() {
                   {currentLayout ? (
                     <SplitTreeView
                       node={currentLayout}
-                      sessionsById={sessionsById}
-                      workspacePath={selectedWs?.path}
+                      sessionsById={allSessionsById}
+                      pathFor={(s) =>
+                        snapshot.workspaces.find((w) => w.id === s.workspace_id)?.path
+                      }
+                      machineFor={(name) => snapshot.machines.find((m) => m.name === name)}
                       theme={snapshot.theme}
                       focusedPaneId={effectiveFocusedPaneId}
                       autoFocusTerminal={focusArea === "pane"}
@@ -1335,6 +1428,7 @@ export function App() {
                               className="text-[11.5px] font-mono truncate"
                               style={{ color: "var(--wb-fg-faint)" }}
                             >
+                              {selectedWs.machine && `${selectedWs.machine}: `}
                               {selectedWs.path}
                             </p>
                           )}
@@ -1520,7 +1614,9 @@ export function App() {
         onSelectSession={handleSelectSession}
         onOpenDesk={() => setDeskOpen(true)}
         onOpenJobs={() => setJobsOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
+        onOpenMachines={() => openSettings("machines")}
+            onOpenMacs={openMacs}
         onOpenParallel={() => setParallelOpen(true)}
         onOpenCanvas={(wsId) => void handleOpenCanvas(wsId)}
         onTogglePreview={() => {
@@ -1555,8 +1651,23 @@ export function App() {
         }}
       />
 
+      <MacsWindow
+        open={macsTab !== null}
+        initialTab={macsTab ?? "projects"}
+        drop={fileDrop}
+        snapshot={snapshot}
+        onClose={() => setMacsTab(null)}
+        onOpenMachines={() => {
+          setMacsTab(null);
+          openSettings("machines");
+        }}
+      />
+
+      {snapshot.pair_request && <PairRequestDialog request={snapshot.pair_request} />}
+
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         snapshot={snapshot}
         onClose={() => setSettingsOpen(false)}
       />

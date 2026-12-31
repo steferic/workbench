@@ -1,12 +1,13 @@
 import { useRef } from "react";
-import type { SessionDto, ThemePaletteDto } from "../types";
+import type { SessionDto, ThemePaletteDto, MachineView } from "../types";
 import type { LayoutNode, SplitDirection } from "../lib/layout";
 import { TerminalPane } from "./TerminalPane";
 
 interface SplitTreeViewProps {
   node: LayoutNode;
   sessionsById: Map<string, SessionDto>;
-  workspacePath?: string;
+  pathFor: (session: SessionDto) => string | undefined;
+  machineFor: (name: string) => MachineView | undefined;
   theme: ThemePaletteDto;
   focusedPaneId: string | null;
   autoFocusTerminal?: boolean;
@@ -22,7 +23,8 @@ interface SplitTreeViewProps {
 export function SplitTreeView({
   node,
   sessionsById,
-  workspacePath,
+  pathFor,
+  machineFor,
   theme,
   focusedPaneId,
   autoFocusTerminal = true,
@@ -38,13 +40,35 @@ export function SplitTreeView({
 
   if (node.type === "pane") {
     const session = sessionsById.get(node.sessionId);
-    if (!session) return null;
+    if (!session) {
+      if (!node.machine) return null;
+      return (
+        <div
+          className="h-full w-full rounded-[10px] border flex flex-col items-center justify-center gap-2 text-xs"
+          style={{
+            backgroundColor: "var(--wb-pane-bg)",
+            borderColor: "var(--wb-border)",
+            color: "var(--wb-fg-dim)",
+          }}
+        >
+          <span>Waiting for {node.machine}…</span>
+          <button
+            type="button"
+            onClick={() => onClosePane(node.id)}
+            className="wb-hover px-2 py-1 rounded-md"
+          >
+            Close pane
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="h-full w-full min-w-0 min-h-0">
         <TerminalPane
           key={session.id}
           session={session}
-          workspacePath={workspacePath}
+          workspacePath={pathFor(session)}
+          machine={session.machine ? machineFor(session.machine) : undefined}
           theme={theme}
           focused={focusedPaneId === node.id}
           autoFocusTerminal={autoFocusTerminal}
@@ -105,7 +129,8 @@ export function SplitTreeView({
         <SplitTreeView
           node={node.first}
           sessionsById={sessionsById}
-          workspacePath={workspacePath}
+          pathFor={pathFor}
+          machineFor={machineFor}
           theme={theme}
           focusedPaneId={focusedPaneId}
           autoFocusTerminal={autoFocusTerminal}
@@ -138,7 +163,8 @@ export function SplitTreeView({
         <SplitTreeView
           node={node.second}
           sessionsById={sessionsById}
-          workspacePath={workspacePath}
+          pathFor={pathFor}
+          machineFor={machineFor}
           theme={theme}
           focusedPaneId={focusedPaneId}
           autoFocusTerminal={autoFocusTerminal}

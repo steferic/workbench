@@ -1028,9 +1028,10 @@ pub struct SystemState {
     pub last_health_log: Option<Instant>,
     /// What the last tick published, so this one can say what moved.
     pub control_events: crate::control::EventState,
-    /// Set once we have tried to start, so a machine without Tailscale does
-    /// not retry every tick.
-    pub remote_tried: bool,
+    /// When we last tried to start, so a machine without Tailscale does not
+    /// retry every tick. It does retry: Workbench often opens at login,
+    /// before Tailscale has connected.
+    pub remote_tried: Option<Instant>,
     /// The conversation the phone has open, which gets full history.
     pub remote_focus: Option<Uuid>,
     /// Push keypair and the devices listening (see `crate::remote::push`).
@@ -1153,7 +1154,7 @@ impl SystemState {
             control_tried: false,
             last_health_log: None,
             control_events: Default::default(),
-            remote_tried: false,
+            remote_tried: None,
             remote_focus: None,
             remote_threads: HashMap::new(),
             remote_receipts: Default::default(),

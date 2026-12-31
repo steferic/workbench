@@ -23,6 +23,7 @@ mod ports;
 mod prompt_log;
 mod pty;
 mod remote;
+mod repos;
 mod resolve;
 mod resource_limits;
 mod resume;
@@ -167,6 +168,29 @@ enum Commands {
         /// A line to add to what that agent is told
         #[arg(long, requires = "to")]
         note: Option<String>,
+    },
+    /// Copy files or folders between Macs: from here, to here, or between two
+    /// others. `mbp6:~/renders` is a path on mbp6, `mbp6:` its Workbench Inbox
+    Copy {
+        /// What to copy, then where to: `mbp6:~/a.mp4 .` or `a.mp4 mbp6:`
+        #[arg(required = true, num_args = 2..)]
+        paths: Vec<String>,
+    },
+    /// Sync projects across your Macs through GitHub: push the main Mac's
+    /// commits, then move the others to them. Uncommitted work, unpushed
+    /// commits and projects an agent is working in are left alone
+    Sync {
+        /// Projects by name; the one you are in when none is given
+        projects: Vec<String>,
+        /// Every project your Macs share
+        #[arg(long, conflicts_with = "projects")]
+        all: bool,
+        /// Only show how each Mac's copies stand
+        #[arg(long)]
+        status: bool,
+        /// Make this the main Mac, the one the others follow
+        #[arg(long, conflicts_with_all = ["projects", "all", "status"])]
+        make_main: bool,
     },
     /// Ask a peer for a structured handoff summary of its work
     Handoff {
@@ -538,6 +562,13 @@ fn main() -> Result<()> {
             to,
             note,
         }) => cli::cmd_send(&machine, &paths, to.as_deref(), note.as_deref())?,
+        Some(Commands::Copy { paths }) => cli::cmd_copy(&paths)?,
+        Some(Commands::Sync {
+            projects,
+            all,
+            status,
+            make_main,
+        }) => cli::cmd_sync(&projects, all, status, make_main)?,
         Some(Commands::Handoff {
             target,
             wait,

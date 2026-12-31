@@ -24,19 +24,24 @@ import type {
   RemoteAgentDto,
 } from "../types";
 import { WorkingSpinner } from "./Icons";
+import { MachinesPanel } from "./Machines";
 import { daemon, isTauriEnv } from "../lib/daemon";
 import { normalizeTheme } from "../lib/theme";
 
+export type SettingsTab = "themes" | "agents" | "sounds" | "phone" | "machines";
+
 interface SettingsModalProps {
   open: boolean;
+  initialTab: SettingsTab;
   snapshot: DesktopSnapshot;
   onClose: () => void;
 }
 
-export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
-  const [tab, setTab] = useState<"themes" | "agents" | "sounds" | "phone" | "machines">(
-    "themes",
-  );
+export function SettingsModal({ open, initialTab, snapshot, onClose }: SettingsModalProps) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
 
   // Agents config editor state
@@ -71,9 +76,12 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
       .catch(() => setQrDataUrl(null));
   }, [open, snapshot.phone_url]);
 
+  // The rest open as normal panes; a Mac with an older Workbench only chats.
+  const chatAgents = snapshot.remote_agents.filter(
+    (agent) => !snapshot.machines.some((m) => m.name === agent.machine && m.desktop),
+  );
   const selectedRemote: RemoteAgentDto | undefined =
-    snapshot.remote_agents.find((r) => r.key === selectedRemoteKey) ??
-    snapshot.remote_agents[0];
+    chatAgents.find((r) => r.key === selectedRemoteKey) ?? chatAgents[0];
 
   // Poll live conversation for the selected remote-Mac agent while Machines tab is open.
   useEffect(() => {
@@ -549,46 +557,15 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
                 </>
               ) : (
                 <div className="text-xs max-w-sm" style={{ color: "var(--wb-fg-dim)" }}>
-                  Tailscale phone server is not active. Ensure Tailscale is running and `remote_port` is non-zero in `~/.config/workbench/user_config.toml`.
+                  The phone view is off. Check that Tailscale is connected on this Mac, and that remote_port is not 0 in ~/Library/Application Support/workbench/user_config.toml.
                 </div>
               )}
             </div>
           )}
 
           {tab === "machines" && (
-            <div className="flex flex-col h-full gap-3">
-              {/* Configured peer Macs summary pills */}
-              <div className="flex flex-wrap gap-2 shrink-0">
-                {snapshot.machines.length === 0 ? (
-                  <div className="text-xs" style={{ color: "var(--wb-fg-dim)" }}>
-                    No peer Macs configured in `[[machines]]` inside `~/.config/workbench/user_config.toml`.
-                  </div>
-                ) : (
-                  snapshot.machines.map((m) => (
-                    <div
-                      key={m.name}
-                      className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs"
-                      style={{
-                        backgroundColor: "var(--wb-bg)",
-                        borderColor: "var(--wb-border)",
-                      }}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{
-                          backgroundColor: m.online ? "var(--wb-success)" : "var(--wb-fg-faint)",
-                        }}
-                      />
-                      <span className="font-medium">{m.name}</span>
-                      {m.error && (
-                        <span className="text-[11px]" style={{ color: "var(--wb-error)" }}>
-                          ({m.error})
-                        </span>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
+            <div className="flex flex-col gap-3">
+              <MachinesPanel snapshot={snapshot} />
 
               {snapshot.machines_message && (
                 <div
@@ -603,14 +580,14 @@ export function SettingsModal({ open, snapshot, onClose }: SettingsModalProps) {
                 </div>
               )}
 
-              {snapshot.remote_agents.length > 0 && (
-                <div className="flex-1 flex gap-3 min-h-0 overflow-hidden">
+              {chatAgents.length > 0 && (
+                <div className="h-[340px] shrink-0 flex gap-3 min-h-0 overflow-hidden">
                   {/* Remote agent list */}
                   <div
                     className="w-[230px] shrink-0 overflow-y-auto space-y-1 pr-1 border-r"
                     style={{ borderColor: "var(--wb-border)" }}
                   >
-                    {snapshot.remote_agents.map((ra) => {
+                    {chatAgents.map((ra) => {
                       const active = selectedRemote?.key === ra.key;
                       const dot =
                         ra.status === "blocked"

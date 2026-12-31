@@ -33,6 +33,14 @@ export function isPhysicalPointInElement(
   return lx >= rect.left && lx <= rect.right && ly >= rect.top && ly <= rect.bottom;
 }
 
+/** The Mac in the sidebar under a drag, which then is no drop on a terminal. */
+export function macAtPhysicalPoint(pos: { x: number; y: number }): string | null {
+  for (const el of document.querySelectorAll<HTMLElement>("[data-drop-mac]")) {
+    if (isPhysicalPointInElement(pos, el)) return el.dataset.dropMac ?? null;
+  }
+  return null;
+}
+
 export async function saveBlobAsTempImage(blob: Blob): Promise<string | null> {
   if (!isTauriEnv()) return null;
   try {

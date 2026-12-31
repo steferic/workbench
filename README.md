@@ -11,6 +11,8 @@ A cross-platform desktop app (Tauri v2 + WebGL terminal) and TUI for managing AI
 - Multiple workspaces, each with its own agents and terminals
 - TODO pane: queue up work for an agent and it gets through the list one item at a time, sending the next when a turn ends — unless the agent is blocked on you or you are mid-conversation with it. The agent's own steps show under whatever is running (Claude, Codex, opencode, hermes)
 - Phone view over Tailscale: every agent's status across projects, queue work, and approve or deny a blocked agent from your phone — served on the tailnet address only, never a public port, with a scannable QR in Utilities
+- Your other Macs in the same window: their projects in the sidebar, their agents in normal panes next to local ones, an alert when one needs you, and new agents started there from here. Press **Add a Mac** and allow it on the other one; no address or token to copy
+- Shared projects stay the same on all your Macs through GitHub with one button, and files copy between any two of them
 - Live status reported by the agent itself: a session stopped at a permission prompt is flagged `!` instead of looking idle, in its session row, its project row, and the status bar (Claude; Codex in ⚡ mode, which is what lets its hooks run)
 - Restart restores each agent's *own* conversation, so several agents in one project keep separate histories
 - Run agents in isolated git worktrees and merge their work back with one key
@@ -349,6 +351,32 @@ the computer running Workbench and on your phone, then sign in to the same
 tailnet on both. Restart Workbench and open **Utilities → Phone QR** to scan the
 private link. Phone access is enabled by default; set `remote_port = 0` in
 `user_config.toml` to turn it off.
+
+To work with another Mac, sign in to the same Tailscale account on both and open
+the Workbench app on both. Press **Add a Mac** in the sidebar, pick the Mac and
+press **Allow** in the window that appears there; both show the same six digits.
+Each then lists the other. A connected Mac can do what you can do in the app:
+read projects and type into terminals. **Remove** in Settings → Machines only
+takes a Mac out of the list on the Mac where you press it, so press it on both.
+To cut off every connected Mac and phone, delete `remote_token` from
+`user_config.toml` and restart Workbench.
+
+The arrows button above the projects opens **Projects** and **Files**:
+
+- **Projects** keeps shared repositories the same on every Mac through GitHub.
+  Press **Make this the main Mac** once. **Sync** then pushes its commits and
+  moves the other Macs to the same branch and commit, and **Get it there**
+  copies a project to a Mac that lacks it. Nothing is ever committed, merged or
+  forced for you: a copy with uncommitted files, commits of its own or an agent
+  at work is left alone, and the window says why. Only projects open in
+  Workbench and on GitHub take part, and each Mac needs to be signed in to
+  GitHub (`gh auth login`).
+- **Files** copies files and folders between any two Macs, also two that are
+  connected only to this one. They land in `~/Workbench Inbox` there. You can
+  also drop files from Finder on a Mac in the sidebar.
+
+In a terminal: `workbench sync [--all | --status]`, and
+`workbench copy mbp6:~/renders .` or `workbench copy a.mp4 mbp6:`.
 
 From the workspace list, press `g` to open the selected repository map in your
 browser. The map is served on loopback only, respects `.gitignore`, and shows

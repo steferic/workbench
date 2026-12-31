@@ -12,6 +12,7 @@ import {
   Pin,
   PinOff,
   GitBranch,
+  Laptop,
   Check,
   Terminal as TerminalIcon,
   MessageSquareText,
@@ -19,13 +20,14 @@ import {
   Columns2,
   Rows2,
 } from "lucide-react";
-import type { SessionDto, ThemePaletteDto } from "../types";
+import type { SessionDto, ThemePaletteDto, MachineView } from "../types";
 import { daemon, isTauriEnv } from "../lib/daemon";
 import { buildXtermTheme } from "../lib/theme";
 import { SyncOutputFramer } from "../lib/syncOutput";
 import {
   basename,
   isPhysicalPointInElement,
+  macAtPhysicalPoint,
   nativeCopyText,
   nativeReadClipboard,
   saveBlobAsTempImage,
@@ -85,12 +87,30 @@ function countChar(s: string, ch: string): number {
   return n;
 }
 
+/**
+ * A link printed on another Mac, as it opens from this one: its dev servers
+ * answer at its own address, and its files are not here. `null` for those.
+ */
+function linkFromMachine(uri: string, host: string): string | null {
+  const local = /^(https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?=[:/?#]|$)/i;
+  if (local.test(uri)) {
+    return uri.replace(local, (_all, scheme?: string) => `${scheme ?? "http://"}${host}`);
+  }
+  return /^(https?:\/\/|mailto:)/i.test(uri) ? uri : null;
+}
+
 async function openTerminalLink(
   uri: string,
   cwd?: string | null,
+  machine?: { name: string; host: string } | null,
 ): Promise<string | null> {
-  const trimmed = trimTrailingLinkPunct(uri.trim());
+  let trimmed = trimTrailingLinkPunct(uri.trim());
   if (!trimmed) return null;
+  if (machine) {
+    const reachable = linkFromMachine(trimmed, machine.host);
+    if (!reachable) return `That file is on ${machine.name}`;
+    trimmed = reachable;
+  }
   const lower = trimmed.toLowerCase();
   const isSafeScheme =
     lower.startsWith("http://") ||
@@ -144,6 +164,8 @@ function compactPath(p?: string | null): string {
 interface TerminalPaneProps {
   session: SessionDto;
   workspacePath?: string;
+  /** The session's Mac, when that is not this one. */
+  machine?: MachineView;
   theme: ThemePaletteDto;
   focused: boolean;
   autoFocusTerminal?: boolean;
@@ -161,6 +183,7 @@ interface TerminalPaneProps {
 export function TerminalPane({
   session,
   workspacePath,
+  machine,
   theme,
   focused,
   autoFocusTerminal = true,
@@ -183,6 +206,12 @@ export function TerminalPane({
   sessionIdRef.current = session.id;
   const baseDirRef = useRef<string | undefined>(session.worktree_path || workspacePath);
   baseDirRef.current = session.worktree_path || workspacePath;
+  const machineRef = useRef<{ name: string; host: string } | null>(null);
+  machineRef.current = session.machine
+    ? { name: session.machine, host: machine?.host ?? "" }
+    : null;
+  const shortIdRef = useRef(session.short_id);
+  shortIdRef.current = session.short_id;
   const onFocusRef = useRef(onFocus);
   onFocusRef.current = onFocus;
   const focusedRef = useRef(focused);
@@ -218,18 +247,41 @@ export function TerminalPane({
     window.setTimeout(() => setCopiedNotice(false), 1200);
   };
 
+  const flashError = (message: string) => {
+    setLinkError(message);
+    if (linkErrorTimerRef.current !== null) {
+      window.clearTimeout(linkErrorTimerRef.current);
+    }
+    linkErrorTimerRef.current = window.setTimeout(() => {
+      setLinkError(null);
+      linkErrorTimerRef.current = null;
+    }, 3500);
+  };
+
   const triggerOpenLink = (uri: string) => {
-    void openTerminalLink(uri, baseDirRef.current).then((err) => {
-      if (!err) return;
-      setLinkError(err);
-      if (linkErrorTimerRef.current !== null) {
-        window.clearTimeout(linkErrorTimerRef.current);
-      }
-      linkErrorTimerRef.current = window.setTimeout(() => {
-        setLinkError(null);
-        linkErrorTimerRef.current = null;
-      }, 2600);
+    void openTerminalLink(uri, baseDirRef.current, machineRef.current).then((err) => {
+      if (err) flashError(err);
     });
+  };
+
+  /**
+   * Paths of files on this Mac, as the session can read them: for a session
+   * on another Mac they are copied there first. `null` when that failed.
+   */
+  const pathsForSession = async (paths: string[]): Promise<string[] | null> => {
+    const machine = machineRef.current;
+    if (!machine || paths.length === 0) return paths;
+    try {
+      const res = await daemon.cmd<{ paths: string[] }>("machines.upload", {
+        machine: machine.name,
+        agent: shortIdRef.current,
+        paths,
+      });
+      return res.paths;
+    } catch (err) {
+      flashError(err instanceof Error ? err.message : `Could not reach ${machine.name}`);
+      return null;
+    }
   };
 
   // Mount xterm.js instance once per session ID.
@@ -462,10 +514,9 @@ export function TerminalPane({
         if (file) {
           ev.preventDefault();
           ev.stopPropagation();
-          void saveBlobAsTempImage(file).then((savedPath) => {
-            if (savedPath) {
-              pasteIntoTerminal(shellEscapePath(savedPath) + " ");
-            }
+          void saveBlobAsTempImage(file).then(async (savedPath) => {
+            const paths = savedPath ? await pathsForSession([savedPath]) : null;
+            if (paths) pasteIntoTerminal(shellEscapePath(paths[0]) + " ");
           });
           return;
         }
@@ -489,7 +540,9 @@ export function TerminalPane({
       if (!detail) return;
       if (viewModeRef.current === "thread") {
         if (detail.imagePath) {
-          setDroppedThreadPaths((prev) => [...prev, detail.imagePath!]);
+          void pathsForSession([detail.imagePath]).then((paths) => {
+            if (paths) setDroppedThreadPaths((prev) => [...prev, ...paths]);
+          });
         }
         return;
       }
@@ -497,7 +550,9 @@ export function TerminalPane({
       if (detail.text) {
         pasteIntoTerminal(detail.text);
       } else if (detail.imagePath) {
-        pasteIntoTerminal(shellEscapePath(detail.imagePath) + " ");
+        void pathsForSession([detail.imagePath]).then((paths) => {
+          if (paths) pasteIntoTerminal(shellEscapePath(paths[0]) + " ");
+        });
       }
     };
 
@@ -738,16 +793,33 @@ export function TerminalPane({
 
     // Fit & report exact PTY dimensions on mount, font load, and container resize.
     let resizeTimer: number | null = null;
+    // Another Mac's window can show this terminal too, at its own size. The
+    // one you turn to sets the size, and redraws what was laid out for the
+    // other. This must not `fit()`: see the note on focus below.
+    const claimSize = () => {
+      if (term.rows <= 1 || term.cols <= 5 || viewModeRef.current !== "terminal") return;
+      const id = sessionIdRef.current;
+      void daemon.resizePty(id, term.rows, term.cols).then((changed) => {
+        if (changed && termRef.current === term) daemon.refreshPty(id);
+      });
+    };
+    let claimed = !machineRef.current;
     const syncSize = () => {
       try {
         fit.fit();
-        if (term.rows > 1 && term.cols > 5) {
-          daemon.resizePty(sessionIdRef.current, term.rows, term.cols);
+        if (!claimed) {
+          claimed = true;
+          claimSize();
+        } else if (term.rows > 1 && term.cols > 5) {
+          void daemon.resizePty(sessionIdRef.current, term.rows, term.cols);
         }
       } catch {
         // container hidden / zero-sized
       }
     };
+    const onWinFocus = () => claimSize();
+    window.addEventListener("focus", onWinFocus);
+    el.addEventListener("focusin", claimSize);
 
     const raf = window.requestAnimationFrame(syncSize);
     void document.fonts?.ready.then(() => {
@@ -768,6 +840,8 @@ export function TerminalPane({
       window.cancelAnimationFrame(raf);
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onWinResize);
+      window.removeEventListener("focus", onWinFocus);
+      el.removeEventListener("focusin", claimSize);
       ro.disconnect();
       el.removeEventListener("copy", onDomCopy, true);
       el.removeEventListener("paste", onDomPaste, true);
@@ -850,14 +924,16 @@ export function TerminalPane({
         if (payload.type === "enter") {
           activePaths = payload.paths ?? [];
           const hit =
-            singlePaneRef.current ||
-            isPhysicalPointInElement(payload.position, paneRef.current);
+            !macAtPhysicalPoint(payload.position) &&
+            (singlePaneRef.current ||
+              isPhysicalPointInElement(payload.position, paneRef.current));
           setDragOver(hit);
           setDragPreviewNames(hit ? activePaths.map(basename) : []);
         } else if (payload.type === "over") {
           const hit =
-            singlePaneRef.current ||
-            isPhysicalPointInElement(payload.position, paneRef.current);
+            !macAtPhysicalPoint(payload.position) &&
+            (singlePaneRef.current ||
+              isPhysicalPointInElement(payload.position, paneRef.current));
           setDragOver(hit);
           if (hit && activePaths.length > 0) {
             setDragPreviewNames(activePaths.map(basename));
@@ -865,25 +941,28 @@ export function TerminalPane({
         } else if (payload.type === "drop") {
           const dropped = payload.paths ?? [];
           const hit =
-            singlePaneRef.current ||
-            isPhysicalPointInElement(payload.position, paneRef.current);
+            !macAtPhysicalPoint(payload.position) &&
+            (singlePaneRef.current ||
+              isPhysicalPointInElement(payload.position, paneRef.current));
           clearDrag();
           if (!hit || dropped.length === 0) return;
 
           onFocusRef.current();
-          if (viewModeRef.current === "thread") {
-            setDroppedThreadPaths((prev) => [...prev, ...dropped]);
-          } else {
-            const escaped = dropped.map(shellEscapePath).join(" ");
-            if (escaped) {
-              termRef.current?.focus();
-              if (termRef.current) {
-                termRef.current.paste(escaped + " ");
-              } else {
-                void daemon.pastePty(sessionIdRef.current, escaped + " ");
-              }
+          void pathsForSession(dropped).then((paths) => {
+            if (!paths) return;
+            if (viewModeRef.current === "thread") {
+              setDroppedThreadPaths((prev) => [...prev, ...paths]);
+              return;
             }
-          }
+            const escaped = paths.map(shellEscapePath).join(" ");
+            if (!escaped) return;
+            if (termRef.current) {
+              termRef.current.focus();
+              termRef.current.paste(escaped + " ");
+            } else {
+              void daemon.pastePty(sessionIdRef.current, escaped + " ");
+            }
+          });
         } else {
           clearDrag();
         }
@@ -983,6 +1062,19 @@ export function TerminalPane({
           >
             {session.display_name || session.label}
           </span>
+          {session.machine && (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded text-[10px] shrink-0"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--wb-accent) 14%, transparent)",
+                color: "var(--wb-accent)",
+              }}
+              title={`Running on ${session.machine}`}
+            >
+              <Laptop className="w-2.5 h-2.5 shrink-0" />
+              {session.machine}
+            </span>
+          )}
           {displayPath && (
             <span
               className="font-mono text-[11px] truncate"
@@ -1240,6 +1332,36 @@ export function TerminalPane({
         >
           <div ref={containerRef} className="h-full w-full" />
         </div>
+
+        {session.machine && !machine?.live && (
+          <div
+            className="absolute inset-x-0 bottom-0 z-20 px-3 py-1.5 text-xs text-center"
+            style={{ backgroundColor: "var(--wb-surface-2)", color: "var(--wb-warning)" }}
+          >
+            Can’t reach {session.machine}. Reconnecting…
+          </div>
+        )}
+
+        {/* Looking at an agent on another Mac must not start it there. */}
+        {session.machine && viewMode === "terminal" && session.status !== "running" && (
+          <div
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 text-xs"
+            style={{
+              backgroundColor: "color-mix(in srgb, var(--wb-pane-bg) 80%, transparent)",
+              color: "var(--wb-fg-dim)",
+            }}
+          >
+            <span>Stopped on {session.machine}</span>
+            <button
+              type="button"
+              onClick={() => void daemon.cmd("session.restart", { session_id: session.id })}
+              className="px-3 py-1 rounded-md font-semibold"
+              style={{ backgroundColor: "var(--wb-fg)", color: "var(--wb-on-accent)" }}
+            >
+              Start
+            </button>
+          </div>
+        )}
 
         {viewMode === "terminal" && hoveredLink && (
           <div

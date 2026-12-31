@@ -20,17 +20,23 @@
 pub mod commands;
 pub(crate) mod http;
 mod page;
+pub mod pair;
 pub mod peers;
 pub(crate) mod prompt;
 mod push;
 pub mod screen;
 mod server;
+pub mod share;
+pub mod sync;
+pub mod tailscale;
 pub(crate) mod thread;
 pub mod transfer;
+pub mod tunnel;
 
 pub use prompt::Prompt;
 pub use push::{push_origin, Push};
-pub use server::{new_token, tailscale_addr, Remote, RemoteCommand};
+pub use server::{new_token, Remote, RemoteCommand};
+pub use tailscale::addr as tailscale_addr;
 pub use thread::{Cursor, Message, Role};
 
 use serde::{Deserialize, Serialize};
@@ -57,6 +63,8 @@ pub struct Snapshot {
     pub media: Vec<crate::media::View>,
     /// Changes on every desktop process start; retries cannot cross it.
     pub instance: String,
+    /// Another Mac's desktop app can open this one's projects (see `tunnel`).
+    pub desktop: bool,
     /// Conversations recently requested by independent browser clients.
     #[serde(skip)]
     pub watching: std::collections::HashMap<String, std::time::Instant>,
@@ -739,6 +747,7 @@ fn publish_with(
     });
 
     if let Ok(mut snapshot) = shared.lock() {
+        snapshot.desktop = tunnel::available();
         if snapshot.instance.is_empty() {
             snapshot.instance = Uuid::new_v4().to_string();
         }

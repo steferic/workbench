@@ -1,5 +1,6 @@
 //! Authenticated loopback HTTP + WebSocket bridge for `workbench daemon`.
 
+use super::machine;
 use super::protocol::{
     decode_pty_frame, encode_pty_frame, ClientMessage, ServerMessage, TAG_PTY_INPUT,
     TAG_PTY_OUTPUT, TAG_PTY_REPLAY,
@@ -12,7 +13,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Path as AxumPath, Query, State,
     },
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -34,6 +35,8 @@ pub enum DaemonRequest {
     Command {
         method: String,
         params: Value,
+        /// Sent by another Mac's desktop app (see `remote::tunnel`).
+        from_peer: bool,
         reply: oneshot::Sender<Result<Value, String>>,
     },
     PtyInput {
@@ -59,11 +62,13 @@ pub struct ServerState {
 }
 
 #[derive(Deserialize, Default)]
-struct TokenQuery {
+pub(super) struct TokenQuery {
     token: Option<String>,
+    /// "1" when another Mac's desktop app is connecting.
+    peer: Option<String>,
 }
 
-fn check_auth(headers: &HeaderMap, query: &TokenQuery, expected: &str) -> bool {
+pub(super) fn check_auth(headers: &HeaderMap, query: &TokenQuery, expected: &str) -> bool {
     if let Some(auth) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -112,7 +117,7 @@ fn cors_headers(headers: &HeaderMap) -> Vec<(header::HeaderName, HeaderValue)> {
     ]
 }
 
-fn with_cors(headers: &HeaderMap, mut resp: Response) -> Response {
+pub(super) fn with_cors(headers: &HeaderMap, mut resp: Response) -> Response {
     for (k, v) in cors_headers(headers) {
         resp.headers_mut().insert(k, v);
     }
@@ -133,6 +138,8 @@ pub async fn bind_and_spawn(
         .route("/api/media/{id}", get(media_handler))
         .route("/api/media/{id}/poster", get(media_poster_handler))
         .route("/ws", get(ws_handler))
+        .route("/machine/{name}/ws", get(machine::ws))
+        .route("/machine/{name}/media/{id}/{mode}", get(machine::media))
         .with_state(state);
 
     let handle = tokio::spawn(async move {
@@ -179,6 +186,7 @@ async fn cmd_handler(
         .send(DaemonRequest::Command {
             method: body.method,
             params: body.params,
+            from_peer: query.peer.as_deref() == Some("1"),
             reply: tx,
         })
         .is_err()
@@ -345,11 +353,11 @@ async fn ws_handler(
     if !check_auth(&headers, &query, &state.token) {
         return with_cors(&headers, StatusCode::UNAUTHORIZED.into_response());
     }
-    let _ = Method::GET;
-    ws.on_upgrade(move |socket| handle_ws(socket, state))
+    let peer = query.peer.as_deref() == Some("1");
+    ws.on_upgrade(move |socket| handle_ws(socket, state, peer))
 }
 
-async fn handle_ws(socket: WebSocket, state: ServerState) {
+async fn handle_ws(socket: WebSocket, state: ServerState, peer: bool) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
 
@@ -367,14 +375,31 @@ async fn handle_ws(socket: WebSocket, state: ServerState) {
     let mut snap_rx = state.snapshot_rx.clone();
     {
         let initial = snap_rx.borrow_and_update().clone();
-        let _ = out_tx.send(Message::Text((*initial).clone().into()));
+        let initial = if peer {
+            machine::for_peer(&initial)
+        } else {
+            (*initial).clone()
+        };
+        let _ = out_tx.send(Message::Text(initial.into()));
     }
 
     // Forward subsequent snapshots.
     let snap_out = out_tx.clone();
     let snap_task = tokio::spawn(async move {
+        let mut last = String::new();
         while snap_rx.changed().await.is_ok() {
             let next = snap_rx.borrow_and_update().clone();
+            if peer {
+                let next = machine::for_peer(&next);
+                if next != last {
+                    last.clone_from(&next);
+                    if snap_out.send(Message::Text(next.into())).is_err() {
+                        break;
+                    }
+                }
+                tokio::time::sleep(machine::SNAPSHOT_EVERY).await;
+                continue;
+            }
             if snap_out.send(Message::Text((*next).clone().into())).is_err() {
                 break;
             }
@@ -385,6 +410,11 @@ async fn handle_ws(socket: WebSocket, state: ServerState) {
     let mut event_rx = state.event_tx.subscribe();
     let event_out = out_tx.clone();
     let event_task = tokio::spawn(async move {
+        // They are about this Mac's window: raise it, split it, show a
+        // preview in it. The other Mac finds out about blocked agents itself.
+        if peer {
+            return;
+        }
         loop {
             match event_rx.recv().await {
                 Ok(text) => {
@@ -525,6 +555,7 @@ async fn handle_ws(socket: WebSocket, state: ServerState) {
                     .send(DaemonRequest::Command {
                         method,
                         params,
+                        from_peer: peer,
                         reply: tx,
                     })
                     .is_err()
