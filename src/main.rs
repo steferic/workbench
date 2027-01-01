@@ -12,6 +12,7 @@ mod control;
 mod daemon;
 mod git;
 mod helpers;
+mod hub_cli;
 mod jobs;
 mod lifecycle;
 mod links;
@@ -175,6 +176,11 @@ enum Commands {
         /// What to copy, then where to: `mbp6:~/a.mp4 .` or `a.mp4 mbp6:`
         #[arg(required = true, num_args = 2..)]
         paths: Vec<String>,
+    },
+    /// Scheduled jobs on all your Macs, as their automation hubs run them
+    Hub {
+        #[command(subcommand)]
+        cmd: Option<hub_cli::HubCmd>,
     },
     /// Sync projects across your Macs through GitHub: push the main Mac's
     /// commits, then move the others to them. Uncommitted work, unpushed
@@ -563,6 +569,7 @@ fn main() -> Result<()> {
             note,
         }) => cli::cmd_send(&machine, &paths, to.as_deref(), note.as_deref())?,
         Some(Commands::Copy { paths }) => cli::cmd_copy(&paths)?,
+        Some(Commands::Hub { cmd }) => hub_cli::run(cmd)?,
         Some(Commands::Sync {
             projects,
             all,

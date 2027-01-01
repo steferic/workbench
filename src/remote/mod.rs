@@ -19,6 +19,7 @@
 
 pub mod commands;
 pub(crate) mod http;
+pub mod hub;
 mod page;
 pub mod pair;
 pub mod peers;

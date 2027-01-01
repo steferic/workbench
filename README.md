@@ -116,6 +116,28 @@ workbench jobs history <id>     # the ledger, newest first
 
 `init`, `list`, `history` and `report` read and write the repo directly and need no running workbench. The phone view lists each project's jobs with a Run button.
 
+### Scheduled jobs on all your Macs
+
+Project jobs wait for you. Jobs that run by themselves belong to an automation
+hub, a separate service on a Mac that answers on `127.0.0.1:8811`. When your
+Macs have one, **Jobs → Scheduled** shows every job on every Mac: which Mac runs
+it, its last and next run, how often it failed in a row and what it wrote, with
+buttons to run, pause or move it. A Mac that is asleep is shown as it was last
+seen. The app notifies you when a job fails three times in a row, misses its
+time, or a Mac stops starting jobs.
+
+```sh
+workbench hub                          # every job on every Mac
+workbench hub log <job>                # what its latest run wrote
+workbench hub run|pause|resume <job>
+workbench hub files <job>              # its data; `get` copies a file here
+workbench hub move <job> <mac> --check # could it run there?
+```
+
+Each job belongs to one Mac. A move makes the old Mac give it up before the new
+one takes it, so it never runs on both. Requests go over the connection your
+Macs already share; the hub itself stays on loopback.
+
 ## Agents
 
 Install the CLIs for whichever agents you want to drive (workbench spawns them by command name):

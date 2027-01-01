@@ -8,7 +8,7 @@
 use super::server::{check_auth, with_cors, ServerState, TokenQuery};
 use crate::app::AppState;
 use crate::config::user_config::{load_user_config, save_user_config, MachineConfig};
-use crate::remote::{pair, peers, share, sync, transfer, tunnel};
+use crate::remote::{hub, pair, peers, share, sync, transfer, tunnel};
 use axum::{
     body::{Body, Bytes},
     extract::{
@@ -328,6 +328,30 @@ pub fn slow_command(
             let mac = text("mac");
             let act: share::Act = serde_json::from_value(params.clone()).unwrap_or_default();
             Box::new(move || to_json(sync::act_on(&mac, &act)))
+        }
+        "hub.overview" => {
+            let cached = params.get("cached").and_then(Value::as_bool);
+            Box::new(move || {
+                to_json(Ok(match cached {
+                    Some(true) => hub::remembered(),
+                    _ => hub::overview(),
+                }))
+            })
+        }
+        "hub.act" => {
+            let (mac, job, action) = (text("mac"), text("slug"), text("action"));
+            Box::new(move || to_json(hub::act(&mac, &job, &action)))
+        }
+        "hub.log" => {
+            let (mac, job) = (text("mac"), text("slug"));
+            let number = |key: &str| params.get(key).and_then(Value::as_u64);
+            let at = number("offset").zip(number("length"));
+            Box::new(move || to_json(hub::log(&mac, &job, at)))
+        }
+        "hub.move" => {
+            let (job, to) = (text("job"), text("to"));
+            let check = params.get("check").and_then(Value::as_bool);
+            Box::new(move || to_json(hub::move_job(&job, &to, None, check.unwrap_or(true))))
         }
         "files.list" => {
             let (mac, path) = (text("mac"), text("path"));

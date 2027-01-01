@@ -608,6 +608,16 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
     crate::remote::tunnel::offer(info.port, &info.token);
     crate::logger::warn(format!("workbench daemon listening on 127.0.0.1:{}", addr.port()));
 
+    let alerts = event_tx.clone();
+    crate::remote::hub::watch(move |title, lines| {
+        // A window of this Mac; another Mac's connection takes no events.
+        let heard = alerts.receiver_count() > 0;
+        if heard {
+            emit_event(&alerts, "hub_alert", json!({ "title": title, "lines": lines }));
+        }
+        heard
+    });
+
     let mut audio_player: Option<AudioPlayer> = None;
     let mut audio_was_playing = false;
     let mut radio = Radio::new(WRTI_STREAM_URL);

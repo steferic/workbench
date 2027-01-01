@@ -20,6 +20,8 @@ pub const REPOS: &str = "/desktop/repos";
 pub const FILES: &str = "/desktop/files";
 pub const TREE: &str = "/desktop/tree";
 pub const FILE: &str = "/desktop/file";
+/// The automation hub here, which listens on loopback only (see `hub`).
+pub const HUB: &str = "/desktop/hub";
 
 /// Something to do to one project on one Mac.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -134,6 +136,15 @@ pub fn serve(mut request: Request, mut stream: TcpStream) {
             match serde_json::from_slice::<Act>(&body) {
                 Ok(asked) => json(act(&asked)),
                 Err(_) => Err((400, "unreadable request".into())),
+            }
+        }
+        ("POST", HUB) => {
+            let mut body = Vec::new();
+            let _ = request.as_reader().take(64 * 1024).read_to_end(&mut body);
+            let wait = Duration::from_secs(60);
+            match super::hub::here(value("method"), value("path"), &body, wait) {
+                (200 | 201, answer) => Ok(answer),
+                refused => Err(refused),
             }
         }
         ("GET", FILES) => json(list(value("path"))),

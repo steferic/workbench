@@ -2,6 +2,7 @@ import { useState } from "react";
 import { X, Play, Sparkles, RefreshCw, Briefcase, Plus, RotateCw } from "lucide-react";
 import type { DesktopSnapshot, JobDto } from "../types";
 import { daemon } from "../lib/daemon";
+import { HubJobs } from "./HubJobs";
 
 interface JobsModalProps {
   open: boolean;
@@ -15,6 +16,8 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
   const [detailTab, setDetailTab] = useState<"overview" | "runs" | "lessons" | "prompt">(
     "overview",
   );
+
+  const [kind, setKind] = useState<"project" | "scheduled">("project");
 
   if (!open) return null;
 
@@ -51,10 +54,30 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
         >
           <div className="flex items-center gap-2">
             <Briefcase className="w-4 h-4" style={{ color: "var(--wb-accent)" }} />
-            <h2 className="text-sm font-semibold">Project Jobs ({jobs.length})</h2>
+            <h2 className="sr-only">Jobs</h2>
+            {(
+              [
+                ["project", `Project Jobs (${jobs.length})`],
+                ["scheduled", "Scheduled"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={kind === id}
+                onClick={() => setKind(id)}
+                className="px-2 py-1 rounded text-sm font-semibold"
+                style={{
+                  backgroundColor: kind === id ? "var(--wb-selection)" : "transparent",
+                  color: kind === id ? "var(--wb-fg)" : "var(--wb-fg-dim)",
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
           <div className="flex items-center gap-2">
-            {snapshot.selected_workspace_id && (
+            {kind === "project" && snapshot.selected_workspace_id && (
               <button
                 type="button"
                 onClick={() => {
@@ -74,15 +97,17 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
                 <Plus className="w-3.5 h-3.5" /> New Job
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void daemon.cmd("job.refresh")}
-              className="p-1.5 rounded hover:opacity-80"
-              style={{ color: "var(--wb-fg-dim)" }}
-              title="Rescan manifests"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
+            {kind === "project" && (
+              <button
+                type="button"
+                onClick={() => void daemon.cmd("job.refresh")}
+                className="p-1.5 rounded hover:opacity-80"
+                style={{ color: "var(--wb-fg-dim)" }}
+                title="Rescan manifests"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -94,7 +119,8 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
           </div>
         </div>
 
-        <div className="flex-1 flex min-h-0">
+        {kind === "scheduled" && <HubJobs />}
+        <div className={`flex-1 min-h-0 ${kind === "project" ? "flex" : "hidden"}`}>
           {/* Job list */}
           <div
             className="w-[260px] border-r overflow-y-auto p-2 space-y-1 shrink-0"

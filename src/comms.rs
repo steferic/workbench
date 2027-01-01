@@ -513,6 +513,7 @@ The user may run Workbench on other Macs too, listed in `[[machines]]`.
 - `workbench send <machine> <files or folders…> --to <agent>` — send files; they land in `~/Workbench Inbox/<sender>/<date time>/` there, and the agent is told where
 - `workbench copy <machine>:<path> <folder>` — get files FROM another Mac; `workbench copy <files…> <machine>:` puts them in its Workbench Inbox, and both sides may be other Macs. It needs the Workbench app open there; if it is not, ask an agent there to send the file
 - `workbench sync --status` — how this project stands on each Mac. `workbench sync` pushes the main Mac's commits to GitHub and moves the other Macs to them; it never commits, merges or forces, and says which copies it left alone and why. It publishes the user's commits and changes files on their other Macs, so run it only when the user asks to sync
+- `workbench hub` — every scheduled job on every Mac and how it stands; `workbench hub log <job>` shows what a run wrote, `workbench hub files <job>` and `workbench hub get <job> <file> <folder>` read its data. `run`, `pause`, `resume` and `move` act on real jobs that send, publish and spend, so use them only when the user asks
 - `workbench ask <machine>~<agent> "question" --wait` — put a question to an agent on another Mac and print its answer
 
 A message from another Mac starts with `[From <machine> through Workbench; …]`

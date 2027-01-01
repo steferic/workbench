@@ -236,6 +236,8 @@ export function App() {
         const label = String(ev.data.label ?? "Agent");
         const reason = String(ev.data.reason ?? "Needs your input");
         void sendBlockedNotification(`${ws} · ${label} needs input`, reason);
+      } else if (ev.event === "hub_alert" && Array.isArray(ev.data.lines)) {
+        void sendBlockedNotification(String(ev.data.title), ev.data.lines.join("\n"));
       } else if (ev.event === "media_presented" && typeof ev.data.id === "string") {
         setMediaId(ev.data.id);
       } else if (ev.event === "split_pane" && typeof ev.data.session_id === "string") {
