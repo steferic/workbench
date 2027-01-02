@@ -323,8 +323,11 @@ fn fetch(source: &Path) -> Result<String> {
     run("git", &["reset", "--quiet", "--hard", "FETCH_HEAD"], Some(source))?;
     // The sounds are in Git LFS. Without it a build succeeds, with the small
     // text files that stand for them inside instead.
-    run("git", &["lfs", "install", "--local"], Some(source))
+    run("git", &["lfs", "version"], None)
         .context("this Mac needs Git LFS: `brew install git-lfs`")?;
+    // `--skip-repo` leaves hooks alone. They may live in one folder for every
+    // repository on this Mac, and nothing is ever pushed from here.
+    run("git", &["lfs", "install", "--local", "--skip-repo"], Some(source))?;
     run("git", &["lfs", "pull"], Some(source))?;
     let out = Command::new("git").args(["rev-parse", "--short=9", "HEAD"]).current_dir(source).output()?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
