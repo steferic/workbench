@@ -687,8 +687,9 @@ fn window_of(port: u16) -> Option<(u32, PathBuf)> {
         .iter()
         .filter_map(|pid| pid.trim().parse().ok())
         .filter_map(|pid| Some((pid, exe_of(pid)?)))
-        // The page's connection is held by a WebKit process, the app's by itself.
-        .chain(lines_of("pgrep", &["-f", "/workbench-desktop( |$)"]).iter().filter_map(|pid| {
+        // Usually it is WebKit's process that holds the connection, so look by
+        // name too. `-a`, as the window may be an ancestor of this process.
+        .chain(lines_of("pgrep", &["-a", "-f", "/workbench-desktop( |$)"]).iter().filter_map(|pid| {
             let pid = pid.trim().parse().ok()?;
             let exe = exe_of(pid)?;
             daemon_is_mine().then_some((pid, exe))
