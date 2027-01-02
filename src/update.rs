@@ -321,13 +321,20 @@ fn fetch(source: &Path) -> Result<String> {
     }
     run("git", &["fetch", "--quiet", &url, "main"], Some(source))?;
     run("git", &["reset", "--quiet", "--hard", "FETCH_HEAD"], Some(source))?;
+    // The sounds are in Git LFS. Without it a build succeeds, with the small
+    // text files that stand for them inside instead.
+    run("git", &["lfs", "install", "--local"], Some(source))
+        .context("this Mac needs Git LFS: `brew install git-lfs`")?;
+    run("git", &["lfs", "pull"], Some(source))?;
     let out = Command::new("git").args(["rev-parse", "--short=9", "HEAD"]).current_dir(source).output()?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 fn run(program: &str, args: &[&str], dir: Option<&Path>) -> Result<()> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null());
+    // LFS files are fetched once, by name, in `fetch`.
+    cmd.env("GIT_LFS_SKIP_SMUDGE", "1");
+    cmd.args(args).stdin(Stdio::null()).env("PATH", tool_path()?);
     if let Some(dir) = dir {
         cmd.current_dir(dir);
     }
