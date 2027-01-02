@@ -147,10 +147,17 @@ be called something else on each Mac. A Mac that is asleep is shown as it was la
 seen. The app notifies you when a job fails three times in a row, misses its
 time, or a Mac stops starting jobs.
 
+Before you pick a job, the window shows the last 30 days of each one beside its
+project and its Mac; a job shows its runs one by one with their output. **Fix with an
+agent** opens one on the Mac that has the job, in the job's project, to find out
+why it fails. It is told not to run the real job unless you say so.
+
 ```sh
 workbench hub                          # every job on every Mac
 workbench hub list --project .         # only this project's
-workbench hub log <job>                # what its latest run wrote
+workbench hub runs <job>               # how its runs went, day by day
+workbench hub log <job> --run 3        # what one wrote; without --run, the latest
+workbench hub fix <job>                # an agent to find out why it fails
 workbench hub run|pause|resume <job>
 workbench hub files <job>              # its data; `get` copies a file here
 workbench hub move <job> <mac> --check # could it run there?

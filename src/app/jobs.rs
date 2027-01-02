@@ -653,6 +653,44 @@ fn start_helper(
     toast(state, format!("Started {alias}"));
 }
 
+/// An agent in this project with something to do, found by its alias when it is
+/// at it already. Says which session, and whether it was there.
+pub fn start_errand(
+    state: &mut AppState,
+    workspace: Uuid,
+    alias: &str,
+    prompt: &str,
+    agent: Option<&str>,
+    pty_manager: &PtyManager,
+    pty_tx: &mpsc::Sender<Action>,
+) -> Result<(Uuid, bool), String> {
+    let running = state.data.sessions.get(&workspace).into_iter().flatten().find(|session| {
+        session.alias.as_deref() == Some(alias)
+            && session.status == crate::models::SessionStatus::Running
+    });
+    if let Some(session) = running {
+        return Ok((session.id, true));
+    }
+    let agent_type = agent_for(state, agent)?;
+    let session_id = super::handlers::session::create_job_session(
+        state,
+        workspace,
+        agent_type,
+        false,
+        "",
+        "",
+        pty_manager,
+        pty_tx,
+    )
+    .ok_or("could not start an agent")?;
+    if let Some(session) = state.get_session_mut(session_id) {
+        session.alias = Some(alias.to_string());
+        session.todo_queue.add(prompt);
+    }
+    super::handlers::save_state(state, "failed to save an agent's errand");
+    Ok((session_id, false))
+}
+
 /// Close a session's run, if it has one still open, with a later ledger line.
 ///
 /// The ledger on disk decides whether the run is open, not memory: the agent

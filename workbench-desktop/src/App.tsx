@@ -692,6 +692,14 @@ export function App() {
     [snapshot, selectedWs, layoutsByWs, currentLayout, pickTargetPaneForSession],
   );
 
+  // A session made by another Mac shows up with that Mac's next snapshot.
+  const [awaited, setAwaited] = useState<string | null>(null);
+  useEffect(() => {
+    if (!awaited || !allSessionsById.has(awaited)) return;
+    setAwaited(null);
+    handleSelectSession(awaited);
+  }, [awaited, allSessionsById, handleSelectSession]);
+
   const handleFocusPane = useCallback((paneId: string, sessionId: string) => {
     setFocusArea("pane");
     setFocusedPaneId(paneId);
@@ -1635,6 +1643,7 @@ export function App() {
         snapshot={snapshot}
         onClose={() => setJobsOpen(false)}
         onJumpSession={handleSelectSession}
+        onAwaitSession={setAwaited}
       />
 
       <ParallelModal

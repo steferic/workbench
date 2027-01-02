@@ -22,6 +22,9 @@ pub const TREE: &str = "/desktop/tree";
 pub const FILE: &str = "/desktop/file";
 /// The automation hub here, which listens on loopback only (see `hub`).
 pub const HUB: &str = "/desktop/hub";
+/// How its jobs went, and an agent to fix one (see `hub`).
+pub const HUB_HISTORY: &str = "/desktop/hub/history";
+pub const HUB_FIX: &str = "/desktop/hub/fix";
 /// Update Workbench here and restart it, or how that is going (see `update`).
 pub const UPDATE: &str = "/desktop/update";
 
@@ -148,6 +151,14 @@ pub fn serve(mut request: Request, mut stream: TcpStream) {
                 (200 | 201, answer) => Ok(answer),
                 refused => Err(refused),
             }
+        }
+        ("GET", HUB_HISTORY) => json(super::hub::history_here(value("slug"))),
+        ("POST", HUB_FIX) => {
+            let mut body = Vec::new();
+            let _ = request.as_reader().take(4096).read_to_end(&mut body);
+            let asked: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let text = |key: &str| asked.get(key).and_then(serde_json::Value::as_str);
+            json(super::hub::fix_here(text("slug").unwrap_or_default(), text("agent")))
         }
         #[cfg(unix)]
         ("GET", UPDATE) => json(crate::update::status()),

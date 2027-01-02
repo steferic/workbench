@@ -22,8 +22,31 @@ pub enum HubCmd {
         #[arg(long)]
         json: bool,
     },
-    /// What a job's latest run wrote
-    Log { job: String },
+    /// What a job's latest run wrote, or an earlier one's
+    Log {
+        job: String,
+        /// Which, as `workbench hub runs` numbers them
+        #[arg(long)]
+        run: Option<usize>,
+    },
+    /// How a job's runs went: its last month, and the latest one by one
+    Runs {
+        job: String,
+        /// Only those that failed
+        #[arg(long)]
+        failed: bool,
+        /// How many to list
+        #[arg(short = 'n', long, default_value_t = 20)]
+        count: usize,
+    },
+    /// Open an agent to find out why a job fails and fix it, on the Mac and in
+    /// the project the job belongs to
+    Fix {
+        job: String,
+        /// claude, codex, …
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// Run a job now, on the Mac that has it
     Run { job: String },
     /// Stop a job from being started on schedule
@@ -70,7 +93,9 @@ pub fn run(cmd: Option<HubCmd>) -> Result<()> {
     });
     match cmd {
         HubCmd::List { all, project, json } => list(all, project.as_deref(), json),
-        HubCmd::Log { job } => log(&job),
+        HubCmd::Log { job, run } => log(&job, run),
+        HubCmd::Runs { job, failed, count } => runs(&job, failed, count),
+        HubCmd::Fix { job, agent } => fix(&job, agent.as_deref()),
         HubCmd::Run { job } => act(&job, "run", "started"),
         HubCmd::Pause { job } => act(&job, "pause", "paused"),
         HubCmd::Resume { job } => act(&job, "resume", "resumed"),
@@ -213,10 +238,59 @@ fn act(job: &str, action: &str, done: &str) -> Result<()> {
     Ok(())
 }
 
-fn log(job: &str) -> Result<()> {
+fn history(hub: &Hub, job: &Job) -> Result<hub::History> {
+    Ok(serde_json::from_value(hub::history(&hub.mac, &job.slug)?)?)
+}
+
+fn runs(job: &str, failed: bool, count: usize) -> Result<()> {
     let (hub, job) = live(job)?;
-    let run = job.last_run.as_ref().filter(|_| !job.running);
-    let at = run.and_then(|run| run.log_offset.zip(run.log_bytes));
+    let past = history(&hub, &job)?;
+    println!("{} on {}", job.called(), hub.called());
+    let (ok, bad) = past.days.iter().fold((0, 0), |(ok, bad), d| (ok + d.ok, bad + d.failed));
+    println!("last {} days: {ok} worked, {bad} failed\n", past.days.len());
+    for day in past.days.iter().rev().filter(|day| day.ok + day.failed > 0).take(14) {
+        println!("  {}  {:>4} worked {:>4} failed", day.day, day.ok, day.failed);
+    }
+    println!();
+    let wanted = |run: &hub::Run| !failed || run.failed();
+    for (at, run) in past.runs.iter().enumerate().filter(|(_, run)| wanted(run)).take(count) {
+        println!(
+            "  {:>3}  {:<13} {:<8} {:>7}  {}",
+            at + 1,
+            when(run.start.as_deref()),
+            run.status.as_deref().unwrap_or("unknown"),
+            run.duration_sec.map_or("-".into(), |s| format!("{s:.1}s")),
+            run.detail.as_deref().unwrap_or_default(),
+        );
+    }
+    println!("\nworkbench hub log {} --run <number> shows what one wrote", job.name);
+    Ok(())
+}
+
+fn fix(job: &str, agent: Option<&str>) -> Result<()> {
+    let (hub, job) = live(job)?;
+    let fixer = hub::fix(&hub.mac, &job.slug, agent)?;
+    let id: String = fixer.session_id.chars().take(8).collect();
+    let id = if hub.mac.is_empty() { id } else { format!("{}~{id}", hub.mac) };
+    let doing = if fixer.already { "is already on it" } else { "is on it" };
+    println!("{id} on {} {doing}: {}", hub.called(), job.name);
+    Ok(())
+}
+
+fn log(job: &str, run: Option<usize>) -> Result<()> {
+    let (hub, job) = live(job)?;
+    let at = match run {
+        Some(number) => {
+            let runs = history(&hub, &job)?.runs;
+            let run = number.checked_sub(1).and_then(|at| runs.get(at));
+            let run = run.with_context(|| format!("{} has no run {number}", job.name))?;
+            Some(run.log_offset.zip(run.log_bytes).context("that run's output was not kept")?)
+        }
+        None => {
+            let run = job.last_run.as_ref().filter(|_| !job.running);
+            run.and_then(|run| run.log_offset.zip(run.log_bytes))
+        }
+    };
     let answer = hub::log(&hub.mac, &job.slug, at)?;
     println!("{}", answer.get("text").and_then(Value::as_str).unwrap_or_default());
     Ok(())

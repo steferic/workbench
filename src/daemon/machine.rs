@@ -352,6 +352,15 @@ pub fn slow_command(
             let at = number("offset").zip(number("length"));
             Box::new(move || to_json(hub::log(&mac, &job, at)))
         }
+        "hub.history" => {
+            let (mac, job) = (text("mac"), text("slug"));
+            Box::new(move || to_json(hub::history(&mac, &job)))
+        }
+        "hub.fix" => {
+            let (mac, job) = (text("mac"), text("slug"));
+            let agent = params.get("agent").and_then(Value::as_str).map(str::to_string);
+            Box::new(move || to_json(hub::fix(&mac, &job, agent.as_deref())))
+        }
         "hub.move" => {
             let (job, to) = (text("job"), text("to"));
             let check = params.get("check").and_then(Value::as_bool);

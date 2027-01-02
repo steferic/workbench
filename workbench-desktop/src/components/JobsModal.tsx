@@ -9,9 +9,17 @@ interface JobsModalProps {
   snapshot: DesktopSnapshot;
   onClose: () => void;
   onJumpSession: (sessionId: string) => void;
+  /** Go to a session made a moment ago, once it is there. */
+  onAwaitSession: (sessionId: string) => void;
 }
 
-export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalProps) {
+export function JobsModal({
+  open,
+  snapshot,
+  onClose,
+  onJumpSession,
+  onAwaitSession,
+}: JobsModalProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<"overview" | "runs" | "lessons" | "prompt">(
     "overview",
@@ -45,7 +53,7 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
       onMouseDown={onClose}
     >
       <div
-        className="wb-modal w-[900px] max-w-[95vw] h-[640px] max-h-[90vh] rounded-xl border flex flex-col overflow-hidden"
+        className={`wb-modal ${kind === "scheduled" ? "w-[1160px] h-[720px]" : "w-[900px] h-[640px]"} max-w-[95vw] max-h-[90vh] rounded-xl border flex flex-col overflow-hidden`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div
@@ -122,6 +130,12 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
         {kind === "scheduled" && (
           <HubJobs
             workspace={snapshot.workspaces.find((w) => w.id === snapshot.selected_workspace_id)}
+            onAgent={(mac, sessionId) => {
+              if (mac && !snapshot.machines.some((m) => m.name === mac && m.open)) return false;
+              onClose();
+              onAwaitSession(sessionId);
+              return true;
+            }}
           />
         )}
         <div className={`flex-1 min-h-0 ${kind === "project" ? "flex" : "hidden"}`}>

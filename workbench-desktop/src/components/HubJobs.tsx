@@ -1,55 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRightLeft, Pause, Play, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRightLeft, Pause, Play, RefreshCw, Wrench } from "lucide-react";
 import { daemon } from "../lib/daemon";
+import {
+  failedRun,
+  macName,
+  message,
+  projectName,
+  projectOf,
+  shortName,
+  standing,
+  tally,
+  when,
+  type Hub,
+  type HubDay,
+  type HubHistory,
+  type HubJob,
+  type HubRun,
+  type Overview,
+} from "../lib/hub";
 import type { WorkspaceDto } from "../types";
-
-interface HubRun {
-  start: string | null;
-  duration_sec: number | null;
-  status: string | null;
-  detail: string | null;
-  log_offset: number | null;
-  log_bytes: number | null;
-}
-
-interface HubJob {
-  name: string;
-  slug: string;
-  project: string | null;
-  description: string;
-  enabled: boolean;
-  schedule: string;
-  next_run: string | null;
-  running: boolean;
-  problem: string | null;
-  missed: string | null;
-  failures: number;
-  last_success: string | null;
-  last_run: HubRun | null;
-  movable: boolean;
-  state_note: string;
-}
-
-interface Hub {
-  /** Empty for this Mac. */
-  mac: string;
-  /** Why it does not answer now; `summary` is then what it said last. */
-  error: string | null;
-  summary: {
-    machine: string | null;
-    at: string;
-    heartbeat: { at: string | null; alive: boolean };
-    jobs: HubJob[];
-    /** The project in each folder there; a hub from before this leaves it out. */
-    projects?: Record<string, string>;
-    errors: string[];
-  } | null;
-}
-
-interface Overview {
-  hubs: Hub[];
-  conflicts: string[];
-}
+import { Board, DayStrip, MacTag, ProjectTag, RunList } from "./HubHistory";
 
 interface Move {
   to: string;
@@ -58,41 +28,11 @@ interface Move {
 }
 
 const REFRESH_MS = 15_000;
+/** A month of every job is more to work out than how each stands now. */
+const HISTORY_MS = 120_000;
 const dim = { color: "var(--wb-fg-dim)" };
 const faint = { color: "var(--wb-fg-faint)" };
 const line = { borderColor: "var(--wb-border)" };
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const macName = (mac: string) => mac || "This Mac";
-/** Jobs of the hub's own belong to no project. */
-const projectOf = (job: HubJob) => job.project ?? "";
-const projectName = (project: string) => project || "General";
-/** Under its project's heading, a job need not repeat the project. */
-const shortName = (job: HubJob) =>
-  job.project && job.name.startsWith(`${job.project}/`)
-    ? job.name.slice(job.project.length + 1)
-    : job.name;
-
-function when(iso: string | null | undefined): string {
-  if (!iso) return "never";
-  const at = new Date(iso);
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return at.toDateString() === new Date().toDateString()
-    ? time
-    : `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
-}
-
-/** What to say about a job, and how loudly. */
-function standing(job: HubJob): { text: string; color: string; bad: boolean } {
-  const bad = (text: string) => ({ text, color: "var(--wb-error)", bad: true });
-  if (!job.enabled) return { text: "Paused", color: "var(--wb-fg-faint)", bad: false };
-  if (job.problem) return bad("Cannot run");
-  if (job.running) return { text: "Running", color: "var(--wb-accent)", bad: false };
-  if (job.failures > 0) return bad(job.failures === 1 ? "Failed" : `Failed ${job.failures}×`);
-  if (job.missed) return { text: "Missed", color: "var(--wb-warning)", bad: true };
-  if (!job.last_run) return { text: "Not run yet", color: "var(--wb-fg-dim)", bad: false };
-  return { text: "OK", color: "var(--wb-success)", bad: false };
-}
-
 function Action(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -106,7 +46,14 @@ function Action(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
 
 /** The jobs every Mac's automation hub runs on a schedule: the selected
  * project's, or all of them. */
-export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
+export function HubJobs({
+  workspace,
+  onAgent,
+}: {
+  workspace?: WorkspaceDto;
+  /** An agent was opened to fix a job. False if it cannot be shown here. */
+  onAgent: (mac: string, sessionId: string) => boolean;
+}) {
   const [seen, setSeen] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -116,6 +63,8 @@ export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
   // What this Mac's manifest calls the selected project; undefined until known.
   const [named, setNamed] = useState<string | null | undefined>(undefined);
   const asking = useRef(false);
+  /** Each Mac's jobs by day; a string says why that Mac has none to show. */
+  const [past, setPast] = useState<Record<string, Record<string, HubDay[]> | string>>({});
 
   const refresh = useCallback(async () => {
     if (asking.current) return;
@@ -165,6 +114,27 @@ export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
   }, [path]);
 
   const hubs = seen?.hubs ?? [];
+  // Only the Macs that answer now, and again when one comes back.
+  const answering = hubs.filter((hub) => !hub.error && hub.summary).map((hub) => hub.mac).join("\n");
+  const anyone = hubs.some((hub) => !hub.error && hub.summary);
+  useEffect(() => {
+    if (!anyone) return;
+    let live = true;
+    const read = () => {
+      for (const mac of answering.split("\n")) {
+        void daemon
+          .cmd<Record<string, HubDay[]>>("hub.history", { mac, slug: "" })
+          .catch(message)
+          .then((days) => live && setPast((known) => ({ ...known, [mac]: days })));
+      }
+    };
+    read();
+    const timer = window.setInterval(read, HISTORY_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [anyone, answering]);
   const rows = hubs.flatMap((hub) =>
     (hub.summary?.jobs ?? []).map((job) => ({ hub, job, key: `${hub.mac}:${job.name}` })),
   );
@@ -184,6 +154,9 @@ export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
     (a, b) => Number(a === "") - Number(b === "") || a.localeCompare(b),
   );
   const ready = seen !== null && project !== undefined;
+  // The selected project goes by the name it has in the sidebar.
+  const nameOf = (name: string) =>
+    name && name === project && workspace ? workspace.name : projectName(name);
 
   return (
     <div className="flex-1 flex min-h-0">
@@ -254,7 +227,9 @@ export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
           groups.map((group) => (
             <section key={group} className="mb-3">
               {showing === "all" && (
-                <h3 className="px-2 pt-2 pb-1 font-semibold">{group && group === project ? workspace?.name : projectName(group)}</h3>
+                <h3 className="px-2 pt-2 pb-1 font-semibold">
+                  <ProjectTag name={nameOf(group)} />
+                </h3>
               )}
               {listed
                 .filter((row) => projectOf(row.job) === group)
@@ -285,9 +260,11 @@ export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
                           {state.text}
                         </span>
                       </div>
-                      <div className="truncate mt-0.5" style={dim}>
-                        {macName(hub.mac)} ·{" "}
-                        {job.enabled ? `Next ${when(job.next_run)}` : job.schedule}
+                      <div className="flex items-center justify-between gap-2 mt-1" style={dim}>
+                        <MacTag mac={hub.mac} />
+                        <span className="truncate">
+                          {job.enabled ? `Next ${when(job.next_run)}` : job.schedule}
+                        </span>
                       </div>
                     </button>
                   );
@@ -300,13 +277,18 @@ export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
           key={current.key}
           hub={current.hub}
           job={current.job}
+          project={nameOf(projectOf(current.job))}
           others={hubs.filter((hub) => hub !== current.hub && !hub.error && hub.summary?.machine)}
           onChanged={refresh}
+          onBack={() => setPicked(null)}
+          onAgent={onAgent}
         />
+      ) : ready && listed.length > 0 ? (
+        <Board rows={listed} past={past} nameOf={nameOf} onPick={setPicked} />
       ) : (
         <div className="flex-1 flex items-center justify-center text-xs p-6 text-center" style={faint}>
           {rows.length > 0
-            ? "Select a job to see its runs and output."
+            ? "Nothing to show here."
             : seen && !loading
               ? "No Mac has an automation hub running. Run scripts/setup.sh in automation_hub on each one."
               : "Asking your Macs…"}
@@ -344,14 +326,23 @@ function HubState({ hub }: { hub: Hub }) {
 function Detail({
   hub,
   job,
+  project,
   others,
   onChanged,
+  onBack,
+  onAgent,
 }: {
   hub: Hub;
   job: HubJob;
+  project: string;
   others: Hub[];
   onChanged: () => Promise<void>;
+  onBack: () => void;
+  onAgent: (mac: string, sessionId: string) => boolean;
 }) {
+  const [history, setHistory] = useState<HubHistory | string | null>(null);
+  /** The run on show by its start; null is the latest, also as newer ones come. */
+  const [chosen, setChosen] = useState<string | null>(null);
   const [log, setLog] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
@@ -361,24 +352,44 @@ function Detail({
   const state = standing(job);
   const { mac } = hub;
   const { slug, running } = job;
-  const offset = running ? null : (run?.log_offset ?? null);
-  const length = running ? null : (run?.log_bytes ?? null);
+  const runs = history && typeof history === "object" ? history.runs : [];
+  const earlier: HubRun | undefined = chosen ? runs.find((r) => r.start === chosen) : undefined;
+  const shown = earlier ?? run;
+  // What a job is writing now has no end yet, so its log is read instead.
+  const writing = running && !earlier;
+  const offset = writing ? null : (shown?.log_offset ?? null);
+  const length = writing ? null : (shown?.log_bytes ?? null);
+  const latest = run?.start ?? null;
+  const broken = state.bad || (earlier !== undefined && failedRun(earlier));
 
   useEffect(() => {
     if (away) return;
     let live = true;
+    void daemon
+      .cmd<HubHistory>("hub.history", { mac, slug })
+      .catch(message)
+      .then((answer) => live && setHistory(answer));
+    return () => {
+      live = false;
+    };
+  }, [away, mac, slug, latest]);
+
+  useEffect(() => {
+    if (away) return;
+    let live = true;
+    setLog(null);
     const read = () =>
       daemon
         .cmd<{ text: string }>("hub.log", { mac, slug, offset, length })
         .then((answer) => live && setLog(answer.text))
         .catch((err) => live && setLog(message(err)));
     void read();
-    const timer = running ? window.setInterval(() => void read(), 3000) : undefined;
+    const timer = writing ? window.setInterval(() => void read(), 3000) : undefined;
     return () => {
       live = false;
       window.clearInterval(timer);
     };
-  }, [away, mac, slug, offset, length, running]);
+  }, [away, mac, slug, offset, length, writing]);
 
   const attempt = async (work: () => Promise<string | null>) => {
     setBusy(true);
@@ -405,19 +416,48 @@ function Detail({
       setMove(result.moved ? null : { hub: to, result });
       return result.moved ? `Moved to ${macName(to.mac)}` : null;
     });
+  const fix = () =>
+    attempt(async () => {
+      const answer = await daemon.cmd<{ session_id: string }>("hub.fix", { mac, slug });
+      return onAgent(mac, answer.session_id) ? null : `An agent is on it. Open Workbench on ${mac} to see it.`;
+    });
   const ready = move?.result.checks.every((check) => check.ok);
+  const month = history && typeof history === "object" ? tally(history.days) : null;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 text-xs">
       <div className="px-4 py-3 border-b space-y-2" style={line}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-sm font-semibold break-words">{job.name}</div>
-            <div style={dim}>
-              {projectName(projectOf(job))} · Runs on {macName(mac)} · {job.schedule}
+            <button
+              type="button"
+              onClick={onBack}
+              className="wb-hover inline-flex items-center gap-1 -ml-1 px-1 rounded"
+              style={dim}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> All jobs
+            </button>
+            <div className="text-sm font-semibold break-words">{shortName(job)}</div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
+              <span className="inline-flex items-center gap-1.5">
+                <span style={dim}>Project</span> <ProjectTag name={project} />
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span style={dim}>Runs on</span> <MacTag mac={mac} />
+              </span>
+              <span style={dim}>{job.schedule}</span>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {broken && (
+              <Action
+                disabled={busy || away}
+                title={`Opens an agent on ${macName(mac)} to find the cause and fix it. It does not run the job unless you say so.`}
+                onClick={() => void fix()}
+              >
+                <Wrench className="w-3.5 h-3.5" /> Fix with an agent
+              </Action>
+            )}
             <Action
               disabled={busy || away || running || job.problem !== null}
               onClick={() => void act("run", "Started")}
@@ -485,9 +525,42 @@ function Detail({
           </div>
         )}
       </div>
-      <pre className="flex-1 overflow-auto p-4 whitespace-pre-wrap break-words font-mono leading-relaxed selectable">
-        {away ? `${macName(mac)} is away, so its output cannot be read.` : (log ?? "Reading…")}
-      </pre>
+      {away ? (
+        <div className="p-4" style={dim}>
+          {macName(mac)} is away, so its runs and output cannot be read.
+        </div>
+      ) : (
+        <>
+          <div className="px-4 py-2.5 border-b flex items-center gap-4" style={line}>
+            {typeof history === "string" ? (
+              <span style={{ color: "var(--wb-warning)" }}>No history: {history}</span>
+            ) : (
+              <>
+                <DayStrip days={history?.days ?? []} className="flex-1 h-7" />
+                <span className="shrink-0 w-[170px]" style={dim}>
+                  {month
+                    ? `${month.ok} of ${month.all} runs worked in 30 days`
+                    : history
+                      ? "No runs in 30 days"
+                      : "Reading…"}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex-1 flex min-h-0">
+            <RunList
+              runs={runs}
+              running={running}
+              chosen={earlier ? chosen : null}
+              latest={latest}
+              onChoose={(start) => setChosen(start === latest && !running ? null : start)}
+            />
+            <pre className="flex-1 min-w-0 overflow-auto p-4 whitespace-pre-wrap break-words font-mono leading-relaxed selectable">
+              {log === null ? "Reading…" : log || "This run wrote nothing."}
+            </pre>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1686,6 +1686,26 @@ fn handle_command(
             Ok(json!({ "workspace_id": id }))
         }
 
+        // For a request from elsewhere, so the window here stays where it is.
+        "agent.start" => {
+            let path = crate::remote::share::expand(str_param(params, "path")?)
+                .map_err(|err| format!("{err:#}"))?;
+            let (alias, prompt) = (str_param(params, "alias")?, str_param(params, "prompt")?);
+            let agent = params.get("agent").and_then(Value::as_str);
+            let shown = state.data.workspaces.get(state.ui.selected_workspace_idx).map(|w| w.id);
+            let workspace = register_or_select_workspace(state, &path, None)?;
+            if let Some(idx) =
+                shown.and_then(|id| state.data.workspaces.iter().position(|w| w.id == id))
+            {
+                state.ui.selected_workspace_idx = idx;
+                state.ws_ui_mut();
+            }
+            let (session, already) = crate::app::jobs::start_errand(
+                state, workspace, alias, prompt, agent, pty_manager, pty_tx,
+            )?;
+            Ok(json!({ "session_id": session, "already": already }))
+        }
+
         "workspace.create" => {
             let parent = PathBuf::from(str_param(params, "parent_dir")?);
             let name = str_param(params, "name")?.trim();
