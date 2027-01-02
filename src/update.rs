@@ -201,6 +201,9 @@ pub fn start(ask: &Ask, tell: Option<String>) -> Result<Status> {
     if let Some(session) = tell {
         cmd.args(["--tell", &session]);
     }
+    // Workbench ends whatever carries an agent's mark when that agent stops,
+    // and this has to outlive every agent.
+    cmd.env_remove(crate::pty::ENV_OWNER);
     cmd.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
     detach(&mut cmd);
     let child = cmd.spawn().context("start the update")?;
@@ -527,8 +530,10 @@ fn discard(path: &Path) -> Result<()> {
 
 fn restart(new: &Path, commit: &str, tell: Option<&str>, progress: &mut Progress) -> Result<()> {
     let old = daemon::running_info();
-    let window = old.as_ref().and_then(|info| window_of(info.port));
-    let bundle = window.as_ref().and_then(|(_, exe)| bundle_of(exe));
+    let windows = old.as_ref().map(|info| windows_of(info.port)).unwrap_or_default();
+    // An installed app before one run from a checkout, which cannot be reopened.
+    let window = windows.iter().find(|(_, exe)| bundle_of(exe).is_some()).or(windows.first());
+    let bundle = window.and_then(|(_, exe)| bundle_of(exe));
     let place = match bundle {
         Some(app) => app,
         None => app_folder()?,
@@ -553,7 +558,8 @@ fn restart(new: &Path, commit: &str, tell: Option<&str>, progress: &mut Progress
     std::fs::create_dir_all(&backup)?;
 
     progress.say("restarting", commit);
-    if let Some((pid, _)) = &window {
+    for (pid, exe) in &windows {
+        println!("closing {}", exe.display());
         end(*pid, Duration::from_secs(8));
     }
     if let Some(info) = &old {
@@ -562,7 +568,7 @@ fn restart(new: &Path, commit: &str, tell: Option<&str>, progress: &mut Progress
             end(info.pid, Duration::from_secs(10));
         }
         if alive(info.pid) {
-            open_window(window.as_ref().map(|(_, exe)| exe.as_path()));
+            open_window(window.map(|(_, exe)| exe.as_path()));
             bail!("the running Workbench would not stop, so nothing was changed");
         }
     }
@@ -593,7 +599,7 @@ fn restart(new: &Path, commit: &str, tell: Option<&str>, progress: &mut Progress
         if let Some(exe) = &old_exe {
             begin(exe, setting.as_deref()).context("the old version did not start again either")?;
         }
-        open_window(window.as_ref().map(|(_, exe)| exe.as_path()));
+        open_window(window.map(|(_, exe)| exe.as_path()));
         reopen(&sessions, &cut_off, "could not be updated, and was restarted as it was");
         return Err(err.context("the old version is back"));
     }
@@ -623,6 +629,7 @@ fn begin(exe: &Path, setting: Option<&[(OsString, OsString)]>) -> Result<()> {
     if let Some(setting) = setting {
         cmd.env_clear().envs(setting.iter().map(|(k, v)| (k, v)));
     }
+    cmd.env_remove(crate::pty::ENV_OWNER);
     cmd.args(["daemon", "run"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut cmd);
     let mut child = cmd.spawn().with_context(|| format!("start {}", exe.display()))?;
@@ -678,26 +685,42 @@ fn lines_of(program: &str, args: &[&str]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The program a process runs. Asked of the kernel, as `ps` shows what was
+/// typed, and `tauri dev` starts the window by a relative path.
+#[cfg(target_os = "macos")]
 fn exe_of(pid: u32) -> Option<PathBuf> {
-    let line = lines_of("ps", &["-p", &pid.to_string(), "-o", "comm="]).into_iter().next()?;
-    Some(PathBuf::from(line.trim())).filter(|path| path.is_absolute())
+    use std::os::unix::ffi::OsStringExt;
+    let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: writes at most the given size into a buffer of that size.
+    let size = unsafe {
+        libc::proc_pidpath(pid as libc::c_int, path.as_mut_ptr().cast(), path.len() as u32)
+    };
+    path.truncate(usize::try_from(size).ok().filter(|size| *size > 0)?);
+    Some(PathBuf::from(OsString::from_vec(path)))
 }
 
-/// The window of the daemon on this port: known by being connected to it, so
-/// that it can be no other Workbench's.
-fn window_of(port: u16) -> Option<(u32, PathBuf)> {
-    lines_of("lsof", &["-nP", "-t", &format!("-iTCP:{port}"), "-sTCP:ESTABLISHED"])
-        .iter()
-        .filter_map(|pid| pid.trim().parse().ok())
+#[cfg(not(target_os = "macos"))]
+fn exe_of(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+/// The open windows of the daemon on this port. Each would start the old
+/// version again the moment it stopped, so none may be missed.
+fn windows_of(port: u16) -> Vec<(u32, PathBuf)> {
+    let port = format!("-iTCP:{port}");
+    let mut pids = lines_of("lsof", &["-nP", "-t", &port, "-sTCP:ESTABLISHED"]);
+    // Usually it is WebKit's process that holds the connection, so look by
+    // name too. `-a`, as the window may be an ancestor of this process.
+    if daemon_is_mine() {
+        pids.extend(lines_of("pgrep", &["-a", "-f", "workbench-desktop( |$)"]));
+    }
+    let mut pids: Vec<u32> = pids.iter().filter_map(|pid| pid.trim().parse().ok()).collect();
+    pids.sort();
+    pids.dedup();
+    pids.into_iter()
         .filter_map(|pid| Some((pid, exe_of(pid)?)))
-        // Usually it is WebKit's process that holds the connection, so look by
-        // name too. `-a`, as the window may be an ancestor of this process.
-        .chain(lines_of("pgrep", &["-a", "-f", "/workbench-desktop( |$)"]).iter().filter_map(|pid| {
-            let pid = pid.trim().parse().ok()?;
-            let exe = exe_of(pid)?;
-            daemon_is_mine().then_some((pid, exe))
-        }))
-        .find(|(_, exe)| exe.file_name().is_some_and(|name| name == "workbench-desktop"))
+        .filter(|(_, exe)| exe.file_name().is_some_and(|name| name == "workbench-desktop"))
+        .collect()
 }
 
 /// Whether this is the user's real Workbench rather than one in another home.
@@ -883,6 +906,19 @@ mod tests {
             [("PATH".into(), "/a:/b".into()), ("EMPTY".into(), OsString::new())]
         );
         assert_eq!(environment_in(&[1, 0]), None);
+    }
+
+    #[test]
+    fn a_program_started_by_a_relative_path_is_known_by_its_whole_one() {
+        let mut nap = Command::new("sh");
+        let mut nap = nap.args(["-c", "exec ./sleep 5"]).current_dir("/bin").spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while exe_of(nap.id()) != Some("/bin/sleep".into()) {
+            assert!(Instant::now() < deadline, "{:?}", exe_of(nap.id()));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        nap.kill().unwrap();
+        nap.wait().unwrap();
     }
 
     #[test]
