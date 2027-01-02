@@ -116,6 +116,25 @@ workbench jobs history <id>     # the ledger, newest first
 
 `init`, `list`, `history` and `report` read and write the repo directly and need no running workbench. The phone view lists each project's jobs with a Run button.
 
+### Updating Workbench
+
+```sh
+workbench update               # this Mac
+workbench update bob carlos    # those Macs, from here
+workbench update --all         # every Mac, this one last
+workbench update --status      # how it is going
+```
+
+It builds the newest version on GitHub in a folder of its own while everything
+keeps running, waits until no agent is in the middle of a turn, and restarts
+into it. Agents that were open are opened again in their own conversations, and
+any that were cut off are told to carry on. If the new version does not start,
+the old one is put back. `--now` does not wait for agents to finish.
+
+A command you typed into a terminal is not started again; `--status` lists those
+terminals. Each Mac needs Rust and Node, and has to have been updated by hand
+once to a version that has this command.
+
 ### Scheduled jobs on all your Macs
 
 Project jobs wait for you. Jobs that run by themselves belong to an automation

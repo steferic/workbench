@@ -603,6 +603,7 @@ pub async fn run_daemon(initial_workspace: Option<PathBuf>) -> Result<()> {
         port: addr.port(),
         token: (*token).clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        commit: option_env!("WORKBENCH_COMMIT").map(str::to_string),
     };
     write_daemon_info(&info)?;
     crate::remote::tunnel::offer(info.port, &info.token);

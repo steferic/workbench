@@ -13,6 +13,8 @@ mod daemon;
 mod git;
 mod helpers;
 mod hub_cli;
+#[cfg(unix)]
+mod update;
 mod jobs;
 mod lifecycle;
 mod links;
@@ -177,6 +179,10 @@ enum Commands {
         #[arg(required = true, num_args = 2..)]
         paths: Vec<String>,
     },
+    /// Update Workbench to the newest version on GitHub and restart it, here or
+    /// on your other Macs. Agents that were open are opened again
+    #[cfg(unix)]
+    Update(update::Args),
     /// Scheduled jobs on all your Macs, as their automation hubs run them
     Hub {
         #[command(subcommand)]
@@ -505,8 +511,11 @@ fn main() -> Result<()> {
             DaemonCmd::Status => match daemon::running_info() {
                 Some(info) => {
                     println!(
-                        "running (pid {}, port {}, version {})",
-                        info.pid, info.port, info.version
+                        "running (pid {}, port {}, version {}, commit {})",
+                        info.pid,
+                        info.port,
+                        info.version,
+                        info.commit.as_deref().unwrap_or("not recorded")
                     );
                 }
                 None => println!("not running"),
@@ -570,6 +579,8 @@ fn main() -> Result<()> {
         }) => cli::cmd_send(&machine, &paths, to.as_deref(), note.as_deref())?,
         Some(Commands::Copy { paths }) => cli::cmd_copy(&paths)?,
         Some(Commands::Hub { cmd }) => hub_cli::run(cmd)?,
+        #[cfg(unix)]
+        Some(Commands::Update(args)) => update::cli(args)?,
         Some(Commands::Sync {
             projects,
             all,

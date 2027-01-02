@@ -39,6 +39,9 @@ pub struct DaemonInfo {
     pub port: u16,
     pub token: String,
     pub version: String,
+    /// What it was built from, when `workbench update` built it.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

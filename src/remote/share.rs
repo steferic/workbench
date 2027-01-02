@@ -22,6 +22,8 @@ pub const TREE: &str = "/desktop/tree";
 pub const FILE: &str = "/desktop/file";
 /// The automation hub here, which listens on loopback only (see `hub`).
 pub const HUB: &str = "/desktop/hub";
+/// Update Workbench here and restart it, or how that is going (see `update`).
+pub const UPDATE: &str = "/desktop/update";
 
 /// Something to do to one project on one Mac.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -145,6 +147,17 @@ pub fn serve(mut request: Request, mut stream: TcpStream) {
             match super::hub::here(value("method"), value("path"), &body, wait) {
                 (200 | 201, answer) => Ok(answer),
                 refused => Err(refused),
+            }
+        }
+        #[cfg(unix)]
+        ("GET", UPDATE) => json(crate::update::status()),
+        #[cfg(unix)]
+        ("POST", UPDATE) => {
+            let mut body = Vec::new();
+            let _ = request.as_reader().take(1024).read_to_end(&mut body);
+            match serde_json::from_slice(&body) {
+                Ok(ask) => json(crate::update::start(&ask, None)),
+                Err(_) => Err((400, "unreadable request".into())),
             }
         }
         ("GET", FILES) => json(list(value("path"))),
