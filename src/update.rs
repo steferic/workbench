@@ -685,10 +685,19 @@ fn lines_of(program: &str, args: &[&str]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The program a process runs. Asked of the kernel, as `ps` shows what was
-/// typed, and `tauri dev` starts the window by a relative path.
-#[cfg(target_os = "macos")]
+/// The program a process runs: where it was started from, which is its place
+/// even if the running copy has been moved aside since. `tauri dev` starts the
+/// window by a relative path, and then the kernel knows the whole one.
 fn exe_of(pid: u32) -> Option<PathBuf> {
+    lines_of("ps", &["-p", &pid.to_string(), "-o", "comm="])
+        .first()
+        .map(|line| PathBuf::from(line.trim()))
+        .filter(|path| path.is_absolute() && path.is_file())
+        .or_else(|| running_file_of(pid))
+}
+
+#[cfg(target_os = "macos")]
+fn running_file_of(pid: u32) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: writes at most the given size into a buffer of that size.
@@ -700,7 +709,7 @@ fn exe_of(pid: u32) -> Option<PathBuf> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn exe_of(pid: u32) -> Option<PathBuf> {
+fn running_file_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
@@ -919,6 +928,32 @@ mod tests {
         }
         nap.kill().unwrap();
         nap.wait().unwrap();
+    }
+
+    #[test]
+    fn a_program_moved_aside_while_it_runs_keeps_its_place() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let place = root.join("napper");
+        // Scripts would show as their shell, and macOS refuses copies of its
+        // own programs, so this runs a copy of the test itself.
+        std::fs::copy(std::env::current_exe().unwrap(), &place).unwrap();
+        let mut nap = Command::new(&place);
+        let nap = nap.args(["--ignored", "--exact", "update::tests::nap"]);
+        let mut nap = nap.stdout(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::rename(&place, root.join("aside")).unwrap();
+        std::fs::write(&place, "the new version").unwrap();
+        let seen = exe_of(nap.id());
+        nap.kill().unwrap();
+        nap.wait().unwrap();
+        assert_eq!(seen, Some(place));
+    }
+
+    #[test]
+    #[ignore = "only run by the test above"]
+    fn nap() {
+        std::thread::sleep(Duration::from_secs(5));
     }
 
     #[test]
