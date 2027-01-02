@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRightLeft, Pause, Play, RefreshCw } from "lucide-react";
 import { daemon } from "../lib/daemon";
+import type { WorkspaceDto } from "../types";
 
 interface HubRun {
   start: string | null;
@@ -39,6 +40,8 @@ interface Hub {
     at: string;
     heartbeat: { at: string | null; alive: boolean };
     jobs: HubJob[];
+    /** The project in each folder there; a hub from before this leaves it out. */
+    projects?: Record<string, string>;
     errors: string[];
   } | null;
 }
@@ -60,6 +63,14 @@ const faint = { color: "var(--wb-fg-faint)" };
 const line = { borderColor: "var(--wb-border)" };
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const macName = (mac: string) => mac || "This Mac";
+/** Jobs of the hub's own belong to no project. */
+const projectOf = (job: HubJob) => job.project ?? "";
+const projectName = (project: string) => project || "General";
+/** Under its project's heading, a job need not repeat the project. */
+const shortName = (job: HubJob) =>
+  job.project && job.name.startsWith(`${job.project}/`)
+    ? job.name.slice(job.project.length + 1)
+    : job.name;
 
 function when(iso: string | null | undefined): string {
   if (!iso) return "never";
@@ -93,13 +104,17 @@ function Action(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   );
 }
 
-/** The jobs every Mac's automation hub runs on a schedule. */
-export function HubJobs() {
+/** The jobs every Mac's automation hub runs on a schedule: the selected
+ * project's, or all of them. */
+export function HubJobs({ workspace }: { workspace?: WorkspaceDto }) {
   const [seen, setSeen] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [showPaused, setShowPaused] = useState(false);
+  const [scope, setScope] = useState<"project" | "all" | null>(null);
+  // What this Mac's manifest calls the selected project; undefined until known.
+  const [named, setNamed] = useState<string | null | undefined>(undefined);
   const asking = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -132,16 +147,71 @@ export function HubJobs() {
     };
   }, [refresh]);
 
+  const path = workspace && !workspace.global && !workspace.machine ? workspace.path : null;
+  useEffect(() => {
+    if (!path) {
+      setNamed(null);
+      return;
+    }
+    let live = true;
+    setNamed(undefined);
+    void daemon
+      .cmd<string | null>("hub.project", { path })
+      .then((name) => live && setNamed(name))
+      .catch(() => live && setNamed(null));
+    return () => {
+      live = false;
+    };
+  }, [path]);
+
   const hubs = seen?.hubs ?? [];
   const rows = hubs.flatMap((hub) =>
     (hub.summary?.jobs ?? []).map((job) => ({ hub, job, key: `${hub.mac}:${job.name}` })),
   );
-  const current = rows.find((row) => row.key === picked);
-  const paused = rows.filter((row) => !row.job.enabled).length;
+  // A project on another Mac is known by what that Mac's hub calls its folder.
+  const project = workspace?.machine
+    ? (hubs.find((hub) => hub.mac === workspace.machine)?.summary?.projects?.[workspace.path] ??
+      workspace.name)
+    : named;
+  const mine = rows.filter((row) => projectOf(row.job) === project);
+  // Nothing to see in this project: open on all of them.
+  const showing = scope ?? (mine.length > 0 ? "project" : "all");
+  const inScope = showing === "project" ? mine : rows;
+  const current = inScope.find((row) => row.key === picked);
+  const paused = inScope.filter((row) => !row.job.enabled).length;
+  const listed = inScope.filter((row) => showPaused || row.job.enabled);
+  const groups = [...new Set(listed.map((row) => projectOf(row.job)))].sort(
+    (a, b) => Number(a === "") - Number(b === "") || a.localeCompare(b),
+  );
+  const ready = seen !== null && project !== undefined;
 
   return (
     <div className="flex-1 flex min-h-0">
       <div className="w-[320px] border-r overflow-y-auto p-2 shrink-0 text-xs" style={line}>
+        {ready && workspace && !workspace.global && (
+          <div className="flex gap-1 p-0.5 mb-2 rounded-md border" style={line}>
+            {(
+              [
+                ["project", project === "" ? projectName("") : workspace.name],
+                ["all", "All projects"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={showing === id}
+                onClick={() => setScope(id)}
+                className="flex-1 min-w-0 truncate px-2 py-1 rounded font-medium"
+                style={{
+                  backgroundColor: showing === id ? "var(--wb-selection)" : "transparent",
+                  color: showing === id ? "var(--wb-fg)" : "var(--wb-fg-dim)",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex items-center justify-between px-2 pb-1" style={dim}>
           <label className="inline-flex items-center gap-1.5">
             <input
@@ -170,49 +240,60 @@ export function HubJobs() {
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {conflict}
           </div>
         ))}
-        {hubs.map((hub) => {
-          const jobs = rows
-            .filter((row) => row.hub === hub && (showPaused || row.job.enabled))
-            .sort((a, b) => Number(standing(b.job).bad) - Number(standing(a.job).bad));
-          return (
-            <section key={hub.mac} className="mb-3">
-              <h3 className="px-2 pt-2 pb-1 font-semibold">{macName(hub.mac)}</h3>
-              <HubState hub={hub} />
-              {jobs.length === 0 && hub.summary && (
-                <div className="px-2 pb-1" style={dim}>
-                  No scheduled jobs here.
-                </div>
+        {hubs.map((hub) => (
+          <HubState key={hub.mac} hub={hub} />
+        ))}
+        {ready && rows.length > 0 && listed.length === 0 && (
+          <div className="p-2" style={dim}>
+            {inScope.length > 0
+              ? "Every job here is paused."
+              : `${workspace?.name ?? "This project"} has no scheduled jobs.`}
+          </div>
+        )}
+        {ready &&
+          groups.map((group) => (
+            <section key={group} className="mb-3">
+              {showing === "all" && (
+                <h3 className="px-2 pt-2 pb-1 font-semibold">{group && group === project ? workspace?.name : projectName(group)}</h3>
               )}
-              {jobs.map(({ job, key }) => {
-                const state = standing(job);
-                const active = key === picked;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setPicked(key)}
-                    className="w-full text-left px-2 py-1.5 rounded-md border"
-                    style={{
-                      backgroundColor: active ? "var(--wb-selection)" : "transparent",
-                      borderColor: active ? "var(--wb-border-focused)" : "transparent",
-                      opacity: hub.error ? 0.65 : 1,
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">{job.name}</span>
-                      <span className="shrink-0" style={{ color: state.color }}>
-                        {state.text}
-                      </span>
-                    </div>
-                    <div className="truncate mt-0.5" style={dim}>
-                      {job.enabled ? `Next ${when(job.next_run)}` : job.schedule}
-                    </div>
-                  </button>
-                );
-              })}
+              {listed
+                .filter((row) => projectOf(row.job) === group)
+                .sort(
+                  (a, b) =>
+                    Number(standing(b.job).bad) - Number(standing(a.job).bad) ||
+                    shortName(a.job).localeCompare(shortName(b.job)),
+                )
+                .map(({ hub, job, key }) => {
+                  const state = standing(job);
+                  const active = key === picked;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      title={job.name}
+                      onClick={() => setPicked(key)}
+                      className="w-full text-left px-2 py-1.5 rounded-md border"
+                      style={{
+                        backgroundColor: active ? "var(--wb-selection)" : "transparent",
+                        borderColor: active ? "var(--wb-border-focused)" : "transparent",
+                        opacity: hub.error ? 0.65 : 1,
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{shortName(job)}</span>
+                        <span className="shrink-0" style={{ color: state.color }}>
+                          {state.text}
+                        </span>
+                      </div>
+                      <div className="truncate mt-0.5" style={dim}>
+                        {macName(hub.mac)} ·{" "}
+                        {job.enabled ? `Next ${when(job.next_run)}` : job.schedule}
+                      </div>
+                    </button>
+                  );
+                })}
             </section>
-          );
-        })}
+          ))}
       </div>
       {current ? (
         <Detail
@@ -239,10 +320,10 @@ function HubState({ hub }: { hub: Hub }) {
   const beat = hub.summary?.heartbeat;
   const text = hub.error
     ? hub.summary
-      ? `As of ${when(hub.summary.at)}: ${hub.error}`
-      : hub.error
+      ? `${macName(hub.mac)}, as of ${when(hub.summary.at)}: ${hub.error}`
+      : `${macName(hub.mac)}: ${hub.error}`
     : beat && !beat.alive
-      ? `Nothing is being started: the heartbeat last ran ${when(beat.at)}`
+      ? `${macName(hub.mac)} is starting nothing: its heartbeat last ran ${when(beat.at)}`
       : null;
   return (
     <>
@@ -253,7 +334,7 @@ function HubState({ hub }: { hub: Hub }) {
       )}
       {hub.summary?.errors.map((err) => (
         <div key={err} className="px-2 pb-1 break-words" style={{ color: "var(--wb-warning)" }}>
-          {err}
+          {macName(hub.mac)}: {err}
         </div>
       ))}
     </>
@@ -333,7 +414,7 @@ function Detail({
           <div className="min-w-0">
             <div className="text-sm font-semibold break-words">{job.name}</div>
             <div style={dim}>
-              Runs on {macName(mac)} · {job.schedule}
+              {projectName(projectOf(job))} · Runs on {macName(mac)} · {job.schedule}
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

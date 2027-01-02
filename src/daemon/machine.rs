@@ -338,6 +338,10 @@ pub fn slow_command(
                 }))
             })
         }
+        "hub.project" => {
+            let folder = std::path::PathBuf::from(text("path"));
+            Box::new(move || to_json(Ok(hub::project_in(&folder))))
+        }
         "hub.act" => {
             let (mac, job, action) = (text("mac"), text("slug"), text("action"));
             Box::new(move || to_json(hub::act(&mac, &job, &action)))

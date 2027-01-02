@@ -119,7 +119,11 @@ export function JobsModal({ open, snapshot, onClose, onJumpSession }: JobsModalP
           </div>
         </div>
 
-        {kind === "scheduled" && <HubJobs />}
+        {kind === "scheduled" && (
+          <HubJobs
+            workspace={snapshot.workspaces.find((w) => w.id === snapshot.selected_workspace_id)}
+          />
+        )}
         <div className={`flex-1 min-h-0 ${kind === "project" ? "flex" : "hidden"}`}>
           {/* Job list */}
           <div

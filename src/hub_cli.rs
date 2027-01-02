@@ -16,6 +16,9 @@ pub enum HubCmd {
         /// Paused jobs too
         #[arg(long)]
         all: bool,
+        /// Only one project's: its name, or a folder such as `.`
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -62,10 +65,11 @@ pub enum HubCmd {
 pub fn run(cmd: Option<HubCmd>) -> Result<()> {
     let cmd = cmd.unwrap_or(HubCmd::List {
         all: false,
+        project: None,
         json: false,
     });
     match cmd {
-        HubCmd::List { all, json } => list(all, json),
+        HubCmd::List { all, project, json } => list(all, project.as_deref(), json),
         HubCmd::Log { job } => log(&job),
         HubCmd::Run { job } => act(&job, "run", "started"),
         HubCmd::Pause { job } => act(&job, "pause", "paused"),
@@ -133,8 +137,30 @@ fn standing(job: &Job) -> (String, bool) {
     }
 }
 
-fn list(all: bool, json: bool) -> Result<()> {
-    let seen = hub::overview();
+/// The project someone means by a name or a folder; empty is the hub's own jobs.
+fn project(wanted: &str) -> Result<String> {
+    let folder = std::path::absolute(wanted)?;
+    let folder = folder.canonicalize().unwrap_or(folder);
+    if (wanted.contains('/') || wanted.starts_with('.')) && folder.is_dir() {
+        return hub::project_in(&folder).context("that folder has no name");
+    }
+    Ok(wanted.to_string())
+}
+
+fn list(all: bool, only: Option<&str>, json: bool) -> Result<()> {
+    let only = only.map(project).transpose()?;
+    let mut seen = hub::overview();
+    if let Some(only) = &only {
+        for summary in seen.hubs.iter_mut().filter_map(|hub| hub.summary.as_mut()) {
+            summary
+                .jobs
+                .retain(|job| job.project.as_deref().unwrap_or("").eq_ignore_ascii_case(only));
+        }
+        if seen.hubs.iter().flat_map(|hub| &hub.summary).all(|s| s.jobs.is_empty()) && !json {
+            let name = if only.is_empty() { "the hub itself" } else { only };
+            println!("No Mac has a scheduled job for {name}.\n");
+        }
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&seen)?);
         return Ok(());
@@ -159,7 +185,7 @@ fn list(all: bool, json: bool) -> Result<()> {
             println!(
                 "  {} {:<34} {:<24} last {:<13} next {:<13} {text}",
                 if bad { "!" } else { " " },
-                job.name,
+                job.called(),
                 job.schedule,
                 when(last),
                 job.next_run.as_deref().map_or("-".into(), |at| when(Some(at))),

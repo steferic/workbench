@@ -120,14 +120,17 @@ workbench jobs history <id>     # the ledger, newest first
 
 Project jobs wait for you. Jobs that run by themselves belong to an automation
 hub, a separate service on a Mac that answers on `127.0.0.1:8811`. When your
-Macs have one, **Jobs → Scheduled** shows every job on every Mac: which Mac runs
-it, its last and next run, how often it failed in a row and what it wrote, with
-buttons to run, pause or move it. A Mac that is asleep is shown as it was last
+Macs have one, **Jobs → Scheduled** shows the selected project's jobs from every
+Mac, or those of **All projects**: which Mac runs each, its last and next run,
+how often it failed in a row and what it wrote, with buttons to run, pause or
+move it. A project is known by the name in its `hubjobs.toml`, so its folder may
+be called something else on each Mac. A Mac that is asleep is shown as it was last
 seen. The app notifies you when a job fails three times in a row, misses its
 time, or a Mac stops starting jobs.
 
 ```sh
 workbench hub                          # every job on every Mac
+workbench hub list --project .         # only this project's
 workbench hub log <job>                # what its latest run wrote
 workbench hub run|pause|resume <job>
 workbench hub files <job>              # its data; `get` copies a file here

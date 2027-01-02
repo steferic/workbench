@@ -204,6 +204,33 @@ pub struct Job {
     pub state_note: String,
 }
 
+impl Job {
+    /// Its name, with the project when the name does not already say it.
+    pub fn called(&self) -> String {
+        match self.project.as_deref() {
+            Some(project) if !self.name.starts_with(&format!("{project}/")) => {
+                format!("{} ({project})", self.name)
+            }
+            _ => self.name.clone(),
+        }
+    }
+}
+
+/// What hubs call the project in a folder on this Mac: the name in its
+/// manifest, as the folder is called something else on other Macs. Empty for
+/// the hub itself, whose own jobs belong to no project.
+pub fn project_in(folder: &Path) -> Option<String> {
+    if folder.join("config/hub.json").is_file() && folder.join("heartbeat.py").is_file() {
+        return Some(String::new());
+    }
+    let named = ["hubjobs.toml", ".hubjobs.toml"].iter().find_map(|file| {
+        let text = std::fs::read_to_string(folder.join(file)).ok()?;
+        let manifest: toml::Value = toml::from_str(&text).ok()?;
+        Some(manifest.get("project")?.get("name")?.as_str()?.to_string())
+    });
+    named.or_else(|| Some(folder.file_name()?.to_str()?.to_string()))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Heartbeat {
@@ -219,6 +246,8 @@ pub struct Summary {
     pub at: String,
     pub heartbeat: Heartbeat,
     pub jobs: Vec<Job>,
+    /// The project in each folder there, as its jobs call it.
+    pub projects: BTreeMap<String, String>,
     pub errors: Vec<String>,
 }
 
@@ -586,13 +615,14 @@ fn troubles(seen: &Overview) -> Vec<(String, String, bool)> {
         }
         for job in live {
             if let Some(problem) = &job.problem {
-                let line = format!("{} cannot run on {on}: {problem}", job.name);
+                let line = format!("{} cannot run on {on}: {problem}", job.called());
                 out.push((format!("problem {on} {}", job.name), line, false));
             } else if job.failures >= FAILED_TIMES {
-                let line = format!("{} failed {} times in a row on {on}", job.name, job.failures);
+                let line =
+                    format!("{} failed {} times in a row on {on}", job.called(), job.failures);
                 out.push((format!("failing {on} {}", job.name), line, false));
             } else if job.missed.is_some() && !job.running {
-                let line = format!("{} did not run on {on}", job.name);
+                let line = format!("{} did not run on {on}", job.called());
                 out.push((format!("missed {on} {}", job.name), line, true));
             }
         }
@@ -704,6 +734,27 @@ mod tests {
             error: None,
             summary: Some(summary(mac, jobs)),
         }
+    }
+
+    #[test]
+    fn a_folder_is_known_by_what_its_jobs_call_it() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("film-studio");
+        std::fs::create_dir_all(folder.join("config")).unwrap();
+        assert_eq!(project_in(&folder).as_deref(), Some("film-studio"));
+        std::fs::write(folder.join("hubjobs.toml"), "[project]\nname = \"films\"\n").unwrap();
+        assert_eq!(project_in(&folder).as_deref(), Some("films"));
+        std::fs::write(folder.join("config/hub.json"), "{}").unwrap();
+        std::fs::write(folder.join("heartbeat.py"), "").unwrap();
+        assert_eq!(project_in(&folder).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_job_says_its_project_once() {
+        let of = |name: &str, project: &str| Job { project: Some(project.into()), ..job(name) };
+        assert_eq!(of("film/cut", "film").called(), "film/cut");
+        assert_eq!(of("research", "film").called(), "research (film)");
+        assert_eq!(job("research").called(), "research");
     }
 
     #[test]
